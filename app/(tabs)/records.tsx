@@ -1,0 +1,124 @@
+import { useCallback, useState } from 'react';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useFocusEffect } from 'expo-router';
+
+import { deleteMedicationComparison, listMedicationComparisons } from '@/src/db/repositories/medicationComparisonRepo';
+import type { MedicationComparison } from '@/src/types/medicationComparison';
+
+function formatEuro(amount: number): string {
+  return new Intl.NumberFormat('en-IE', { style: 'currency', currency: 'EUR' }).format(amount);
+}
+
+function formatDate(value: string): string {
+  return new Date(value).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+}
+
+export default function HistoryScreen() {
+  const [comparisons, setComparisons] = useState<MedicationComparison[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const loadComparisons = useCallback(async () => {
+    try {
+      setComparisons(await listMedicationComparisons());
+      setError(null);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Could not load comparison history.');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useFocusEffect(
+    useCallback(() => {
+      void loadComparisons();
+    }, [loadComparisons]),
+  );
+
+  const removeComparison = async (id: string) => {
+    setDeletingId(id);
+    setError(null);
+    try {
+      await deleteMedicationComparison(id);
+      setComparisons((items) => items.filter((item) => item.id !== id));
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Could not delete the comparison.');
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
+  return (
+    <ScrollView contentContainerStyle={styles.container}>
+      <Text style={styles.eyebrow}>ON THIS DEVICE</Text>
+      <Text style={styles.title}>Saved comparisons</Text>
+      <Text style={styles.subtitle}>Your price checks stay in local SQLite storage.</Text>
+      {loading ? (
+        <ActivityIndicator style={styles.loader} color="#315C96" />
+      ) : error && comparisons.length === 0 ? (
+        <Text style={styles.error}>{error}</Text>
+      ) : comparisons.length === 0 ? (
+        <View style={styles.empty}>
+          <Text style={styles.emptyTitle}>No comparisons saved</Text>
+          <Text style={styles.emptyText}>Compare a medication price and save it to see it here.</Text>
+        </View>
+      ) : (
+        <View style={styles.list}>
+          {comparisons.map((item) => (
+            <View key={item.id} style={styles.card}>
+              <View style={styles.cardHeading}>
+                <View style={styles.cardCopy}>
+                  <Text style={styles.medicationName}>{item.medicationName}</Text>
+                  <Text style={styles.detail}>{item.activeIngredient} · {item.strength} · {item.packSize}</Text>
+                </View>
+                <Text style={styles.verdict}>{item.verdict.replace('_', ' ')}</Text>
+              </View>
+              <Text style={styles.priceLine}>
+                Paid {formatEuro(item.paidPriceEur)} · reference {formatEuro(item.referencePriceEur)}
+              </Text>
+              <Text style={styles.detail}>
+                {formatEuro(Math.abs(item.deltaEur))} {item.deltaEur < 0 ? 'below' : 'above'} reference · {formatEuro(item.monthlyOutOfPocketEur)}/month ({item.scheme.replace('_', ' ')})
+              </Text>
+              <Text style={styles.date}>Saved {formatDate(item.createdAt)}</Text>
+              <Pressable
+                accessibilityRole="button"
+                disabled={deletingId === item.id}
+                onPress={() => void removeComparison(item.id)}
+                style={({ pressed }) => [styles.deleteButton, pressed && styles.pressed, deletingId === item.id && styles.disabled]}
+              >
+                <Text style={styles.deleteText}>{deletingId === item.id ? 'Removing…' : 'Remove'}</Text>
+              </Pressable>
+            </View>
+          ))}
+        </View>
+      )}
+      {error && comparisons.length > 0 ? <Text style={styles.error}>{error}</Text> : null}
+    </ScrollView>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: { flexGrow: 1, padding: 22, paddingTop: 34, paddingBottom: 36, backgroundColor: '#F5F7FA' },
+  eyebrow: { color: '#667085', fontSize: 10, fontWeight: '800', letterSpacing: 1.3, marginBottom: 8 },
+  title: { color: '#182230', fontSize: 29, fontWeight: '800', letterSpacing: -0.7 },
+  subtitle: { color: '#667085', fontSize: 13, lineHeight: 19, marginTop: 8, marginBottom: 20 },
+  loader: { marginTop: 28 },
+  empty: { alignItems: 'center', padding: 24, marginTop: 12, borderRadius: 16, backgroundColor: '#FFFFFF' },
+  emptyTitle: { color: '#182230', fontSize: 16, fontWeight: '700' },
+  emptyText: { color: '#667085', fontSize: 13, lineHeight: 19, marginTop: 7, textAlign: 'center' },
+  list: { gap: 11 },
+  card: { padding: 15, borderRadius: 15, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#E4E8EF' },
+  cardHeading: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 10 },
+  cardCopy: { flex: 1 },
+  medicationName: { color: '#182230', fontSize: 15, fontWeight: '800' },
+  verdict: { color: '#315C96', fontSize: 10, fontWeight: '800', textTransform: 'capitalize' },
+  priceLine: { color: '#344054', fontSize: 12, fontWeight: '700', marginTop: 11 },
+  detail: { color: '#667085', fontSize: 11, lineHeight: 17, marginTop: 5 },
+  date: { color: '#8A93A2', fontSize: 10, marginTop: 9 },
+  deleteButton: { alignSelf: 'flex-start', paddingVertical: 7, paddingHorizontal: 2, marginTop: 7 },
+  deleteText: { color: '#9B2C2C', fontSize: 11, fontWeight: '700' },
+  error: { color: '#9B2C2C', paddingTop: 12 },
+  pressed: { opacity: 0.75 },
+  disabled: { opacity: 0.5 },
+});
