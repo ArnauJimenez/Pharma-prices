@@ -111,7 +111,7 @@ export default function CompareScreen() {
         <Text style={styles.subtitle}>Check an illustrative benchmark and estimate monthly costs.</Text>
       </View>
 
-      <MedicationCapture onMedicationFound={selectCapturedMedication} />
+      <MedicationCapture onMedicationFound={selectCapturedMedication} onSearchText={setQuery} />
 
       <Text style={styles.sectionLabel}>Find a medication</Text>
       <TextInput

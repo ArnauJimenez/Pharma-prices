@@ -22,6 +22,10 @@ describe('findMedicationByBarcode', () => {
     expect(findMedicationByBarcode([medicationWithBarcode], '1234567890123')).toBeNull();
     expect(findMedicationByBarcode([medicationWithBarcode], 'not a barcode')).toBeNull();
   });
+
+  it('returns no catalogue match for a decodable EAN-13 that is not configured', () => {
+    expect(findMedicationByBarcode(MEDICATIONS, '4006381333931')).toBeNull();
+  });
 });
 
 describe('matchMedicationFromOcr', () => {

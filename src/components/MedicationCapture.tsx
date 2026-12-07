@@ -2,6 +2,7 @@ import { StyleSheet, Text, View } from 'react-native';
 
 interface MedicationCaptureProps {
   onMedicationFound: (medicationId: string) => void;
+  onSearchText?: (text: string) => void;
 }
 
 export default function MedicationCapture({ onMedicationFound: _onMedicationFound }: MedicationCaptureProps) {
