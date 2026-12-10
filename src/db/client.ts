@@ -1,9 +1,9 @@
 import { openDatabaseAsync, type SQLiteDatabase } from 'expo-sqlite';
 
-import { SCHEMA_SQL, seedInitialRecords } from '@/src/db/schema';
+import { migrateMedicationComparisonDetails, SCHEMA_SQL, seedInitialRecords } from '@/src/db/schema';
 
 const DATABASE_NAME = 'app-molde.db';
-const DATABASE_VERSION = 2;
+const DATABASE_VERSION = 3;
 
 let databasePromise: Promise<SQLiteDatabase> | null = null;
 let initializationPromise: Promise<SQLiteDatabase> | null = null;
@@ -32,6 +32,7 @@ export function initializeDatabase(): Promise<SQLiteDatabase> {
       if ((version?.user_version ?? 0) < DATABASE_VERSION) {
         await db.withTransactionAsync(async () => {
           await db.execAsync(SCHEMA_SQL);
+          await migrateMedicationComparisonDetails(db);
           await seedInitialRecords(db);
           await db.execAsync(`PRAGMA user_version = ${DATABASE_VERSION};`);
         });

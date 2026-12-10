@@ -6,6 +6,8 @@ export interface MedicationComparisonInput {
   activeIngredient: string;
   strength: string;
   packSize: string;
+  pharmacy?: string | null;
+  notes?: string | null;
   paidPriceEur: number;
   referencePriceEur: number;
   verdict: PriceVerdict;

@@ -26,6 +26,8 @@ interface ComparisonRow {
   scheme: string;
   monthly_items: number;
   monthly_out_of_pocket_eur: number;
+  pharmacy: string | null;
+  notes: string | null;
   created_at: string;
 }
 
@@ -47,7 +49,7 @@ function createDatabase() {
         const [
           id, medicationId, medicationName, activeIngredient, strength, packSize,
           paidPriceEur, referencePriceEur, verdict, deltaEur, percentageDelta,
-          genericSavingsEur, scheme, monthlyItems, monthlyOutOfPocketEur, createdAt,
+          genericSavingsEur, scheme, monthlyItems, monthlyOutOfPocketEur, pharmacy, notes, createdAt,
         ] = values;
         comparisons.set(String(id), {
           id: String(id),
@@ -65,6 +67,8 @@ function createDatabase() {
           scheme: String(scheme),
           monthly_items: Number(monthlyItems),
           monthly_out_of_pocket_eur: Number(monthlyOutOfPocketEur),
+          pharmacy: pharmacy as string | null,
+          notes: notes as string | null,
           created_at: String(createdAt),
         });
         return { changes: 1, lastInsertRowId: 1 };
@@ -175,6 +179,34 @@ describe('medicationComparisonRepo', () => {
     expect(await listMedicationComparisons()).toEqual([newer]);
     await expect(deleteMedicationComparison(older.id)).rejects.toThrow(
       `Comparison "${older.id}" does not exist.`,
+    );
+  });
+
+  it('round-trips optional pharmacy and notes while normalizing blanks to null', async () => {
+    const { db } = createDatabase();
+    getDatabaseMock.mockResolvedValue(db);
+    const { createMedicationComparison, listMedicationComparisons } = await import('../repositories/medicationComparisonRepo');
+
+    const populated = await createMedicationComparison({
+      ...comparisonInput,
+      pharmacy: '  Boots Pharmacy  ',
+      notes: '  Weekend offer  ',
+    });
+    const whitespaceOnly = await createMedicationComparison({
+      ...comparisonInput,
+      pharmacy: ' \t ',
+      notes: '\n ',
+    });
+    const omitted = await createMedicationComparison(comparisonInput);
+
+    expect(populated).toMatchObject({
+      pharmacy: 'Boots Pharmacy',
+      notes: 'Weekend offer',
+    });
+    expect(whitespaceOnly).toMatchObject({ pharmacy: null, notes: null });
+    expect(omitted).toMatchObject({ pharmacy: null, notes: null });
+    expect(await listMedicationComparisons()).toEqual(
+      expect.arrayContaining([populated, whitespaceOnly, omitted]),
     );
   });
 });

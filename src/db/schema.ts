@@ -27,12 +27,28 @@ export const SCHEMA_SQL = `
     scheme TEXT NOT NULL,
     monthly_items REAL NOT NULL,
     monthly_out_of_pocket_eur REAL NOT NULL,
+    pharmacy TEXT,
+    notes TEXT,
     created_at TEXT NOT NULL
   );
 
   CREATE INDEX IF NOT EXISTS idx_medication_comparisons_created_at
     ON medication_comparisons(created_at DESC);
 `;
+
+export async function migrateMedicationComparisonDetails(db: SQLiteDatabase): Promise<void> {
+  const columns = await db.getAllAsync<{ name: string }>(
+    'PRAGMA table_info(medication_comparisons)',
+  );
+  const existingColumns = new Set(columns.map(({ name }) => name));
+
+  if (!existingColumns.has('pharmacy')) {
+    await db.execAsync('ALTER TABLE medication_comparisons ADD COLUMN pharmacy TEXT;');
+  }
+  if (!existingColumns.has('notes')) {
+    await db.execAsync('ALTER TABLE medication_comparisons ADD COLUMN notes TEXT;');
+  }
+}
 
 export async function seedInitialRecords(db: SQLiteDatabase): Promise<void> {
   const now = new Date().toISOString();

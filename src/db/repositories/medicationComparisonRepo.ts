@@ -18,7 +18,14 @@ interface MedicationComparisonRow {
   scheme: MedicationComparison['scheme'];
   monthly_items: number;
   monthly_out_of_pocket_eur: number;
+  pharmacy: string | null;
+  notes: string | null;
   created_at: string;
+}
+
+function normalizeOptionalText(value: string | null | undefined): string | null {
+  const normalized = value?.trim();
+  return normalized || null;
 }
 
 function mapComparison(row: MedicationComparisonRow): MedicationComparison {
@@ -38,6 +45,8 @@ function mapComparison(row: MedicationComparisonRow): MedicationComparison {
     scheme: row.scheme,
     monthlyItems: row.monthly_items,
     monthlyOutOfPocketEur: row.monthly_out_of_pocket_eur,
+    pharmacy: row.pharmacy,
+    notes: row.notes,
     createdAt: row.created_at,
   };
 }
@@ -60,8 +69,9 @@ export async function createMedicationComparison(
     `INSERT INTO medication_comparisons (
       id, medication_id, medication_name, active_ingredient, strength, pack_size,
       paid_price_eur, reference_price_eur, verdict, delta_eur, percentage_delta,
-      generic_savings_eur, scheme, monthly_items, monthly_out_of_pocket_eur, created_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      generic_savings_eur, scheme, monthly_items, monthly_out_of_pocket_eur,
+      pharmacy, notes, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     id,
     input.medicationId,
     input.medicationName,
@@ -77,6 +87,8 @@ export async function createMedicationComparison(
     input.scheme,
     input.monthlyItems,
     input.monthlyOutOfPocketEur,
+    normalizeOptionalText(input.pharmacy),
+    normalizeOptionalText(input.notes),
     createdAt,
   );
   const row = await db.getFirstAsync<MedicationComparisonRow>(

@@ -39,6 +39,8 @@ export default function CompareScreen() {
   const [query, setQuery] = useState('');
   const [selectedId, setSelectedId] = useState(MEDICATIONS[0]?.id ?? '');
   const [paidPriceInput, setPaidPriceInput] = useState('');
+  const [pharmacyInput, setPharmacyInput] = useState('');
+  const [notesInput, setNotesInput] = useState('');
   const [monthlyItemsInput, setMonthlyItemsInput] = useState('1');
   const [scheme, setScheme] = useState<PaymentScheme>('standard');
   const [ageOver70, setAgeOver70] = useState(false);
@@ -83,6 +85,8 @@ export default function CompareScreen() {
         activeIngredient: medication.activeIngredient,
         strength: medication.strength,
         packSize: medication.packSize,
+        pharmacy: pharmacyInput,
+        notes: notesInput,
         paidPriceEur: paidPrice,
         referencePriceEur: medication.referencePriceEur,
         verdict: comparison.verdict,
@@ -94,6 +98,8 @@ export default function CompareScreen() {
         monthlyOutOfPocketEur: monthlySpend.outOfPocketEur,
       };
       await createMedicationComparison(input);
+      setPharmacyInput('');
+      setNotesInput('');
       setSavedMessage('Comparison saved on this device.');
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Could not save this comparison.');
@@ -287,6 +293,32 @@ export default function CompareScreen() {
         <Text style={styles.ruleNote}>
           Planning assumptions for this selected medication: DPS cap {formatEuro(80)}/month; Medical Card levy €1.50 per item (under 70, capped at €15/month) or €1 (over 70, capped at €10/month). Estimates assume entered costs/items qualify and do not include other household medicines; rules and eligibility can vary.
         </Text>
+        <Text style={styles.fieldLabel}>Optional details</Text>
+        <TextInput
+          accessibilityLabel="Pharmacy (optional)"
+          editable={!saving}
+          onChangeText={(value) => {
+            setPharmacyInput(value);
+            setSavedMessage(null);
+          }}
+          placeholder="Pharmacy"
+          placeholderTextColor="#8A93A2"
+          style={styles.input}
+          value={pharmacyInput}
+        />
+        <TextInput
+          accessibilityLabel="Notes (optional)"
+          editable={!saving}
+          multiline
+          onChangeText={(value) => {
+            setNotesInput(value);
+            setSavedMessage(null);
+          }}
+          placeholder="Notes"
+          placeholderTextColor="#8A93A2"
+          style={[styles.input, styles.notesInput]}
+          value={notesInput}
+        />
         <Pressable
           accessibilityRole="button"
           disabled={!comparison || !monthlySpend || saving}
@@ -317,6 +349,7 @@ const styles = StyleSheet.create({
   subtitle: { color: '#667085', fontSize: 13, lineHeight: 19, marginTop: 7 },
   sectionLabel: { color: '#344054', fontSize: 12, fontWeight: '800', marginBottom: 9 },
   input: { padding: 13, borderRadius: 11, borderWidth: 1, borderColor: '#D7DEE8', backgroundColor: '#FFFFFF', color: '#182230', fontSize: 14, marginTop: 8 },
+  notesInput: { minHeight: 68, textAlignVertical: 'top' },
   results: { gap: 7, marginTop: 9 },
   result: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: 12, borderRadius: 11, borderWidth: 1, borderColor: '#E4E8EF', backgroundColor: '#FFFFFF' },
   selectedResult: { borderColor: '#7898C5', backgroundColor: '#EDF4FF' },

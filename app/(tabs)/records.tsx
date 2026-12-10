@@ -121,6 +121,8 @@ export default function HistoryScreen() {
                 </View>
                 <Text style={styles.verdict}>{item.verdict.replace('_', ' ')}</Text>
               </View>
+              {item.pharmacy?.trim() ? <Text style={styles.detail}>Pharmacy: {item.pharmacy.trim()}</Text> : null}
+              {item.notes?.trim() ? <Text style={styles.detail}>Notes: {item.notes.trim()}</Text> : null}
               <Text style={styles.priceLine}>
                 Paid {formatEuro(item.paidPriceEur)} · reference {formatEuro(item.referencePriceEur)}
               </Text>
