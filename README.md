@@ -4,6 +4,12 @@ An Expo app for comparing curated Irish medication price examples, estimating ge
 
 **Live production app:** [https://ie-pharma-prices.vercel.app](https://ie-pharma-prices.vercel.app)
 
+<p align="center">
+  <a href="https://ie-pharma-prices.vercel.app">
+    <img src="docs/live-demo-qr.svg" alt="Scan to open the live Irish Medication Prices demo" width="220">
+  </a>
+</p>
+
 ## Requirements
 
 - Node.js and npm
@@ -51,7 +57,7 @@ npm run build:web
 
 - `src/data/medications.ts` contains illustrative reference examples in EUR, generic-price examples, and the dataset date. Values are not official or live prices.
 - `src/services/pricing.ts` contains the deterministic search, comparison, generic-saving, and monthly payment-scheme functions. Price comparisons use a 5% around-reference band. Default DPS and Medical Card assumptions match the [HSE DPS monthly cap](https://www2.hse.ie/services/schemes-allowances/drugs-payment-scheme/card/) and [HSE prescription charges](https://www2.hse.ie/services/schemes-allowances/medical-cards/about-the-medical-card/prescription-charges/); calculation rules can be overridden. Monthly estimates cover the selected medication only, not a household total.
-- The Compare screen keeps manual search and supports browser barcode scanning with ZXing plus the native `BarcodeDetector` API when available. Package-image OCR uses `tesseract.js`. Barcode matching uses optional EAN values in the local dataset; Nurofen 200 mg/24 tablets and Brupro Max 400 mg/24 tablets currently have barcodes. Decoded unmatched codes are shown for manual search. Camera access needs HTTPS or localhost, and OCR downloads the English language model when first used.
+- The Compare screen keeps manual search and supports browser barcode scanning with ZXing plus the native `BarcodeDetector` API when available. Package-image OCR uses `tesseract.js`. Barcode matching uses optional EAN values in the local dataset; test codes are Nurofen 200 mg/24 tablets (`5000167056549`) and Brupro Max 400 mg/24 tablets (`5390387373213`). Decoded unmatched codes are shown for manual search. Camera access needs HTTPS or localhost, and OCR downloads the English language model when first used.
 - Comparison history is stored locally in SQLite on the current device and can be exported as JSON from the Info tab. The History tab supports search and deletion, and summarizes positive cumulative savings against reference prices across all saved comparisons; prices above reference do not offset savings. Browser storage can be lost if site data is cleared or restricted.
 
 ## CV-ready project summary
