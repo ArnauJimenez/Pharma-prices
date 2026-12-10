@@ -16,6 +16,20 @@ interface OcrWorker {
   terminate(): Promise<unknown>;
 }
 
+interface NativeBarcodeResult {
+  rawValue: string;
+  format: string;
+}
+
+interface NativeBarcodeDetector {
+  detect(source: HTMLVideoElement): Promise<NativeBarcodeResult[]>;
+}
+
+interface NativeBarcodeDetectorConstructor {
+  new(options: { formats: string[] }): NativeBarcodeDetector;
+  getSupportedFormats?: () => Promise<string[]>;
+}
+
 interface CapturedText {
   label: string;
   value: string;
@@ -65,6 +79,66 @@ export default function MedicationCapture({ onMedicationFound, onSearchText }: M
     let handled = false;
     let cameraTimeout: ReturnType<typeof setTimeout> | null = null;
     let noDetectionTimeout: ReturnType<typeof setTimeout> | null = null;
+    let nativeDetectionTimeout: ReturnType<typeof setTimeout> | null = null;
+
+    const handleDecodedBarcode = (decodedText: string) => {
+      if (handled) return;
+      handled = true;
+      if (noDetectionTimeout !== null) clearTimeout(noDetectionTimeout);
+      if (nativeDetectionTimeout !== null) clearTimeout(nativeDetectionTimeout);
+      const scan = matchBarcodeScan(MEDICATIONS, decodedText);
+      const medication = scan.medication;
+      if (medication) {
+        setCapturedText(null);
+        onMedicationFoundRef.current(medication.id, 'barcode');
+        setFeedback(`Barcode matched ${medication.brandName}.`);
+      } else {
+        setCapturedText({ label: 'Scanned barcode — not in the local catalogue', value: scan.decodedBarcode });
+        onSearchTextRef.current?.(scan.decodedBarcode);
+        setFeedback('The code is shown below and in medication search. Clear the search to browse listed medicines.');
+      }
+      setScannerOpen(false);
+    };
+
+    const startNativeBarcodeFallback = async () => {
+      const BarcodeDetectorApi = (window as Window & {
+        BarcodeDetector?: NativeBarcodeDetectorConstructor;
+      }).BarcodeDetector;
+      if (!BarcodeDetectorApi?.getSupportedFormats) return;
+
+      try {
+        const supportedFormats = await BarcodeDetectorApi.getSupportedFormats();
+        const formats = ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128', 'code_39', 'itf']
+          .filter((format) => supportedFormats.includes(format));
+        if (cancelled || handled || formats.length === 0) return;
+
+        const detector = new BarcodeDetectorApi({ formats });
+        const video = document.getElementById(SCANNER_ELEMENT_ID)?.querySelector('video');
+        if (!(video instanceof HTMLVideoElement)) return;
+
+        const scanFrame = async () => {
+          if (cancelled || handled || video.readyState < 2) return;
+          try {
+            const results = await detector.detect(video);
+            const result = results.find((barcode) => formats.includes(barcode.format) && barcode.rawValue);
+            if (result) {
+              handleDecodedBarcode(result.rawValue);
+              return;
+            }
+          } catch (cause) {
+            console.error('Native barcode detection failed; the software scanner remains active.', cause);
+            return;
+          }
+          nativeDetectionTimeout = setTimeout(() => {
+            void scanFrame();
+          }, 200);
+        };
+
+        void scanFrame();
+      } catch (cause) {
+        console.error('Could not initialize native barcode detection; the software scanner remains active.', cause);
+      }
+    };
 
     const startScanner = async () => {
       setBusy(true);
@@ -105,23 +179,7 @@ export default function MedicationCapture({ onMedicationFound, onSearchText }: M
               height: { ideal: 720 },
             },
           },
-          (decodedText) => {
-            if (handled) return;
-            handled = true;
-            if (noDetectionTimeout !== null) clearTimeout(noDetectionTimeout);
-            const scan = matchBarcodeScan(MEDICATIONS, decodedText);
-            const medication = scan.medication;
-            if (medication) {
-              setCapturedText(null);
-              onMedicationFoundRef.current(medication.id, 'barcode');
-              setFeedback(`Barcode matched ${medication.brandName}.`);
-            } else {
-              setCapturedText({ label: 'Scanned barcode — not in the local catalogue', value: scan.decodedBarcode });
-              onSearchTextRef.current?.(scan.decodedBarcode);
-              setFeedback('The code is shown below and in medication search. Clear the search to browse listed medicines.');
-            }
-            setScannerOpen(false);
-          },
+          handleDecodedBarcode,
           () => {},
         );
         void startPromise
@@ -142,6 +200,7 @@ export default function MedicationCapture({ onMedicationFound, onSearchText }: M
         ]);
         if (!cancelled) {
           setFeedback('Camera is active. Keep the full barcode in view and hold still while it focuses.');
+          void startNativeBarcodeFallback();
           noDetectionTimeout = setTimeout(() => {
             if (!cancelled && !handled) {
               setFeedback('No barcode detected yet. Adjust the distance until the bars are sharp and fully visible.');
@@ -167,6 +226,7 @@ export default function MedicationCapture({ onMedicationFound, onSearchText }: M
       cancelled = true;
       if (cameraTimeout !== null) clearTimeout(cameraTimeout);
       if (noDetectionTimeout !== null) clearTimeout(noDetectionTimeout);
+      if (nativeDetectionTimeout !== null) clearTimeout(nativeDetectionTimeout);
       const scanner = scannerRef.current;
       scannerRef.current = null;
       if (scanner) {
