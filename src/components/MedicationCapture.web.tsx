@@ -64,6 +64,7 @@ export default function MedicationCapture({ onMedicationFound, onSearchText }: M
     let cancelled = false;
     let handled = false;
     let cameraTimeout: ReturnType<typeof setTimeout> | null = null;
+    let noDetectionTimeout: ReturnType<typeof setTimeout> | null = null;
 
     const startScanner = async () => {
       setBusy(true);
@@ -93,15 +94,21 @@ export default function MedicationCapture({ onMedicationFound, onSearchText }: M
         const startPromise = scanner.start(
           { facingMode: 'environment' },
           {
-            fps: 10,
+            fps: 15,
             qrbox: (viewfinderWidth, viewfinderHeight) => ({
-              width: Math.max(1, Math.min(340, Math.floor(viewfinderWidth * 0.8))),
-              height: Math.max(1, Math.min(140, Math.floor(viewfinderHeight * 0.8))),
+              width: Math.max(1, Math.min(420, Math.floor(viewfinderWidth * 0.95))),
+              height: Math.max(1, Math.min(180, Math.floor(viewfinderHeight * 0.8))),
             }),
+            videoConstraints: {
+              facingMode: { ideal: 'environment' },
+              width: { ideal: 1280 },
+              height: { ideal: 720 },
+            },
           },
           (decodedText) => {
             if (handled) return;
             handled = true;
+            if (noDetectionTimeout !== null) clearTimeout(noDetectionTimeout);
             const scan = matchBarcodeScan(MEDICATIONS, decodedText);
             const medication = scan.medication;
             if (medication) {
@@ -133,7 +140,14 @@ export default function MedicationCapture({ onMedicationFound, onSearchText }: M
             );
           }),
         ]);
-        if (!cancelled) setFeedback('Camera is active. Center the full barcode in the scan box.');
+        if (!cancelled) {
+          setFeedback('Camera is active. Keep the full barcode in view and hold still while it focuses.');
+          noDetectionTimeout = setTimeout(() => {
+            if (!cancelled && !handled) {
+              setFeedback('No barcode detected yet. Adjust the distance until the bars are sharp and fully visible.');
+            }
+          }, 10000);
+        }
       } catch (cause) {
         if (!cancelled) {
           const reason = cause instanceof Error ? cause.message : 'Camera permission was denied or unavailable.';
@@ -142,6 +156,7 @@ export default function MedicationCapture({ onMedicationFound, onSearchText }: M
         }
       } finally {
         if (cameraTimeout !== null) clearTimeout(cameraTimeout);
+        if (cancelled && noDetectionTimeout !== null) clearTimeout(noDetectionTimeout);
         if (!cancelled) setBusy(false);
       }
     };
@@ -151,6 +166,7 @@ export default function MedicationCapture({ onMedicationFound, onSearchText }: M
     return () => {
       cancelled = true;
       if (cameraTimeout !== null) clearTimeout(cameraTimeout);
+      if (noDetectionTimeout !== null) clearTimeout(noDetectionTimeout);
       const scanner = scannerRef.current;
       scannerRef.current = null;
       if (scanner) {
@@ -279,7 +295,7 @@ export default function MedicationCapture({ onMedicationFound, onSearchText }: M
         </Text>
       ) : null}
       {scannerOpen && !busy ? (
-        <Text style={styles.status}>Camera is scanning. Center the full barcode in the scan box.</Text>
+        <Text style={styles.status}>Camera is scanning. Keep the full barcode visible and hold still.</Text>
       ) : null}
       {feedback ? <Text accessibilityLiveRegion="polite" style={styles.feedback}>{feedback}</Text> : null}
       {capturedText ? (
