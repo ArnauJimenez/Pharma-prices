@@ -17,6 +17,16 @@ export function createUnmatchedBarcodeFeedback(barcode: string, format: string):
   return `Barcode detected: ${barcode} (${format}) — Not in Irish reference catalogue yet (search by name below)`;
 }
 
+export function createBarcodeCaptureFeedback(
+  medicationName: string | null,
+  barcode: string,
+  format: string,
+): string {
+  return medicationName
+    ? createMatchedBarcodeFeedback(medicationName)
+    : createUnmatchedBarcodeFeedback(barcode, format);
+}
+
 export function shouldReportUnmatchedBarcode(
   barcode: string,
   recentScans: Map<string, number>,

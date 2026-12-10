@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { MEDICATIONS } from '@/src/data/medications';
 import {
+  createBarcodeCaptureFeedback,
   createMatchedBarcodeFeedback,
   createScanMatchNotice,
   createUnmatchedBarcodeFeedback,
@@ -25,6 +26,15 @@ describe('createScanMatchNotice', () => {
 
   it('confirms a matched barcode by medication name', () => {
     expect(createMatchedBarcodeFeedback('Nurofen')).toBe('Barcode matched Nurofen.');
+  });
+
+  it('emits distinct feedback for matched and unmatched decoded barcodes', () => {
+    expect(createBarcodeCaptureFeedback('Nurofen', '5000167056549', 'EAN-13')).toBe(
+      'Barcode matched Nurofen.',
+    );
+    expect(createBarcodeCaptureFeedback(null, '4006381333931', 'EAN-13')).toContain(
+      'Barcode detected: 4006381333931 (EAN-13)',
+    );
   });
 
   it('clearly reports a decoded barcode that is not in the reference catalogue', () => {

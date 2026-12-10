@@ -38,8 +38,51 @@ export interface VideoFrameState {
   videoHeight: number;
 }
 
+export interface BarcodeCanvasSize {
+  width: number;
+  height: number;
+}
+
 export function hasUsableVideoFrame(frame: VideoFrameState, minimumReadyState: number): boolean {
   return frame.readyState >= minimumReadyState && frame.videoWidth > 0 && frame.videoHeight > 0;
+}
+
+export function calculateBarcodeCanvasSize(
+  sourceWidth: number,
+  sourceHeight: number,
+  maximumWidth: number,
+): BarcodeCanvasSize | null {
+  if (
+    !Number.isFinite(sourceWidth)
+    || !Number.isFinite(sourceHeight)
+    || !Number.isFinite(maximumWidth)
+    || sourceWidth <= 0
+    || sourceHeight <= 0
+    || maximumWidth <= 0
+  ) {
+    return null;
+  }
+
+  const scale = Math.min(1, maximumWidth / sourceWidth);
+  return {
+    width: Math.max(1, Math.round(sourceWidth * scale)),
+    height: Math.max(1, Math.round(sourceHeight * scale)),
+  };
+}
+
+export async function runWithBarcodeDetectionTimeout<T>(
+  detect: () => Promise<T>,
+  timeoutMs: number,
+): Promise<T> {
+  let timeout: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const timeoutPromise = new Promise<never>((_, reject) => {
+      timeout = setTimeout(() => reject(new Error('Native barcode detection timed out.')), timeoutMs);
+    });
+    return await Promise.race([detect(), timeoutPromise]);
+  } finally {
+    if (timeout !== undefined) clearTimeout(timeout);
+  }
 }
 
 export function createBarcodeDecodeHints(

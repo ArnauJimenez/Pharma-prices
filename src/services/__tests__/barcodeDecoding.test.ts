@@ -1,14 +1,16 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { BarcodeFormat, DecodeHintType } from '@zxing/library';
 
 import {
+  calculateBarcodeCanvasSize,
   createBarcodeDecodeHints,
   decodeBarcodeWithFallback,
   formatBarcodeLabel,
   hasUsableVideoFrame,
   LIVE_BARCODE_FORMATS,
   MEDICATION_BARCODE_FORMATS,
+  runWithBarcodeDetectionTimeout,
 } from '../barcodeDecoding';
 
 describe('barcode decoding configuration', () => {
@@ -68,5 +70,25 @@ describe('decodeBarcodeWithFallback', () => {
     expect(hasUsableVideoFrame({ readyState: 2, videoWidth: 0, videoHeight: 1080 }, 2)).toBe(false);
     expect(hasUsableVideoFrame({ readyState: 2, videoWidth: 1920, videoHeight: 0 }, 2)).toBe(false);
     expect(hasUsableVideoFrame({ readyState: 2, videoWidth: 1920, videoHeight: 1080 }, 2)).toBe(true);
+  });
+
+  it('scales complete video frames without cropping barcode quiet zones', () => {
+    expect(calculateBarcodeCanvasSize(1920, 1080, 1280)).toEqual({ width: 1280, height: 720 });
+    expect(calculateBarcodeCanvasSize(640, 480, 1280)).toEqual({ width: 640, height: 480 });
+    expect(calculateBarcodeCanvasSize(0, 1080, 1280)).toBeNull();
+  });
+
+  it('times out a stalled native detector so software decoding can continue', async () => {
+    vi.useFakeTimers();
+    try {
+      const detect = vi.fn(() => new Promise<never>(() => undefined));
+      const pending = runWithBarcodeDetectionTimeout(detect, 1000);
+      const rejection = expect(pending).rejects.toThrow('Native barcode detection timed out.');
+      await vi.advanceTimersByTimeAsync(1000);
+      await rejection;
+      expect(detect).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
