@@ -5,6 +5,7 @@ import { useFocusEffect } from 'expo-router';
 import { deleteMedicationComparison, listMedicationComparisons } from '@/src/db/repositories/medicationComparisonRepo';
 import { filterComparisonHistory } from '@/src/services/historyFilter';
 import type { MedicationComparison } from '@/src/types/medicationComparison';
+import { summarizeComparisonSavings } from '@/src/utils/savingsSummary';
 
 function formatEuro(amount: number): string {
   return new Intl.NumberFormat('en-IE', { style: 'currency', currency: 'EUR' }).format(amount);
@@ -29,6 +30,10 @@ export default function HistoryScreen() {
   const filteredComparisons = useMemo(
     () => filterComparisonHistory(comparisons, query),
     [comparisons, query],
+  );
+  const savingsSummary = useMemo(
+    () => summarizeComparisonSavings(comparisons),
+    [comparisons],
   );
 
   const loadComparisons = useCallback(async () => {
@@ -66,6 +71,35 @@ export default function HistoryScreen() {
       <Text style={styles.eyebrow}>ON THIS DEVICE</Text>
       <Text style={styles.title}>Saved comparisons</Text>
       <Text style={styles.subtitle}>Your price checks stay in local SQLite storage.</Text>
+      {comparisons.length > 0 ? (
+        <View
+          accessibilityLabel="Cumulative savings against reference prices across all saved comparisons"
+          style={[
+            styles.savingsSummary,
+            savingsSummary.comparisonsWithSavings > 0 ? styles.savingsSummaryPositive : styles.savingsSummaryNeutral,
+          ]}
+        >
+          <Text style={styles.savingsSummaryLabel}>Cumulative savings vs. reference</Text>
+          {savingsSummary.comparisonsWithSavings > 0 ? (
+            <>
+              <Text style={styles.savingsSummaryValue}>{formatEuro(savingsSummary.totalSavedEur)}</Text>
+              <Text style={styles.savingsSummaryDetail}>
+                Saved across {savingsSummary.comparisonsWithSavings} comparison
+                {savingsSummary.comparisonsWithSavings === 1 ? '' : 's'} below reference
+              </Text>
+            </>
+          ) : (
+            <Text style={styles.savingsSummaryDetail}>
+              {savingsSummary.comparableEntries > 0
+                ? `No savings below reference yet across ${savingsSummary.comparableEntries} comparable comparison${savingsSummary.comparableEntries === 1 ? '' : 's'}.`
+                : 'No comparable reference prices available yet.'}
+            </Text>
+          )}
+          <Text style={styles.savingsSummaryCaption}>
+            Based on all saved comparisons; above-reference prices do not reduce savings.
+          </Text>
+        </View>
+      ) : null}
       {comparisons.length > 0 ? (
         <View style={styles.searchRow}>
           <TextInput
@@ -152,6 +186,13 @@ const styles = StyleSheet.create({
   eyebrow: { color: '#667085', fontSize: 10, fontWeight: '800', letterSpacing: 1.3, marginBottom: 8 },
   title: { color: '#182230', fontSize: 29, fontWeight: '800', letterSpacing: -0.7 },
   subtitle: { color: '#667085', fontSize: 13, lineHeight: 19, marginTop: 8, marginBottom: 20 },
+  savingsSummary: { padding: 14, marginBottom: 16, borderRadius: 13, borderWidth: 1 },
+  savingsSummaryPositive: { borderColor: '#9CC7AB', backgroundColor: '#EDF8F0' },
+  savingsSummaryNeutral: { borderColor: '#D7DEE8', backgroundColor: '#FFFFFF' },
+  savingsSummaryLabel: { color: '#344054', fontSize: 11, fontWeight: '800' },
+  savingsSummaryValue: { color: '#226447', fontSize: 24, fontWeight: '800', marginTop: 5 },
+  savingsSummaryDetail: { color: '#536981', fontSize: 11, lineHeight: 16, marginTop: 4 },
+  savingsSummaryCaption: { color: '#667085', fontSize: 10, lineHeight: 14, marginTop: 5 },
   loader: { marginTop: 28 },
   searchRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 16 },
   searchInput: { flex: 1, minWidth: 0, paddingVertical: 11, paddingHorizontal: 12, borderRadius: 10, borderWidth: 1, borderColor: '#D7DEE8', backgroundColor: '#FFFFFF', color: '#182230', fontSize: 13 },
