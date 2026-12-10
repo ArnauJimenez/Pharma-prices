@@ -7,6 +7,10 @@ export interface ScanMatchNotice {
   details: string;
 }
 
+export function createUnmatchedBarcodeFeedback(barcode: string): string {
+  return `Barcode detected: ${barcode} — Not in Irish reference catalogue yet (search by name below)`;
+}
+
 export function createScanMatchNotice(
   medication: Pick<Medication, 'brandName' | 'activeIngredient' | 'strength'>,
   method: ScanMatchMethod,

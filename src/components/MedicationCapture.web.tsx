@@ -3,7 +3,9 @@ import type { ChangeEvent } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { MEDICATIONS } from '@/src/data/medications';
+import { decodeBarcodeCanvases } from '@/src/services/barcodeDecoding';
 import { matchBarcodeScan, matchMedicationFromOcr } from '@/src/services/captureMatching';
+import { createUnmatchedBarcodeFeedback } from '@/src/services/scanMatchFeedback';
 import type { ScanMatchMethod } from '@/src/services/scanMatchFeedback';
 
 interface MedicationCaptureProps {
@@ -30,20 +32,73 @@ interface NativeBarcodeDetectorConstructor {
   getSupportedFormats?: () => Promise<string[]>;
 }
 
+interface ExtendedMediaTrackCapabilities extends MediaTrackCapabilities {
+  focusMode?: string[];
+  torch?: boolean;
+}
+
+interface ExtendedMediaTrackConstraintSet extends MediaTrackConstraintSet {
+  focusMode?: string;
+  torch?: boolean;
+}
+
 interface CapturedText {
   label: string;
   value: string;
 }
 
-const SCANNER_ELEMENT_ID = 'medication-barcode-reader';
+const NATIVE_BARCODE_FORMATS = ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128'];
+
+function resizeCanvas(canvas: HTMLCanvasElement, width: number, height: number) {
+  if (canvas.width !== width) canvas.width = width;
+  if (canvas.height !== height) canvas.height = height;
+}
+
+function createGrayscaleCanvas(source: HTMLCanvasElement, target: HTMLCanvasElement) {
+  resizeCanvas(target, source.width, source.height);
+  const context = target.getContext('2d', { willReadFrequently: true });
+  if (!context) throw new Error('The browser could not prepare a barcode image.');
+
+  context.drawImage(source, 0, 0);
+  const image = context.getImageData(0, 0, target.width, target.height);
+  for (let index = 0; index < image.data.length; index += 4) {
+    const luminance = Math.round(
+      image.data[index]! * 0.299
+      + image.data[index + 1]! * 0.587
+      + image.data[index + 2]! * 0.114,
+    );
+    image.data[index] = luminance;
+    image.data[index + 1] = luminance;
+    image.data[index + 2] = luminance;
+  }
+  context.putImageData(image, 0, 0);
+}
+
+function createRotatedCanvas(source: HTMLCanvasElement, target: HTMLCanvasElement) {
+  resizeCanvas(target, source.height, source.width);
+  const context = target.getContext('2d');
+  if (!context) throw new Error('The browser could not rotate a barcode image.');
+
+  context.setTransform(1, 0, 0, 1, 0, 0);
+  context.clearRect(0, 0, target.width, target.height);
+  context.translate(target.width, 0);
+  context.rotate(Math.PI / 2);
+  context.drawImage(source, 0, 0);
+  context.setTransform(1, 0, 0, 1, 0, 0);
+}
 
 export default function MedicationCapture({ onMedicationFound, onSearchText }: MedicationCaptureProps) {
   const [scannerOpen, setScannerOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [cameraDevices, setCameraDevices] = useState<MediaDeviceInfo[]>([]);
+  const [selectedCameraId, setSelectedCameraId] = useState('');
+  const [torchSupported, setTorchSupported] = useState(false);
+  const [torchOn, setTorchOn] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [capturedText, setCapturedText] = useState<CapturedText | null>(null);
   const [ocrProgress, setOcrProgress] = useState<{ status: string; progress: number } | null>(null);
-  const scannerRef = useRef<import('html5-qrcode').Html5Qrcode | null>(null);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
   const workerPromiseRef = useRef<Promise<OcrWorker> | null>(null);
   const mountedRef = useRef(false);
   const onMedicationFoundRef = useRef(onMedicationFound);
@@ -75,17 +130,20 @@ export default function MedicationCapture({ onMedicationFound, onSearchText }: M
 
   useEffect(() => {
     if (!scannerOpen) return undefined;
+    const previewVideo = videoRef.current;
     let cancelled = false;
     let handled = false;
-    let cameraTimeout: ReturnType<typeof setTimeout> | null = null;
     let noDetectionTimeout: ReturnType<typeof setTimeout> | null = null;
-    let nativeDetectionTimeout: ReturnType<typeof setTimeout> | null = null;
+    let scanTimeout: ReturnType<typeof setTimeout> | null = null;
+    let stream: MediaStream | null = null;
+    let nativeDetector: NativeBarcodeDetector | null = null;
+    let decodeErrorReported = false;
 
     const handleDecodedBarcode = (decodedText: string) => {
       if (handled) return;
       handled = true;
       if (noDetectionTimeout !== null) clearTimeout(noDetectionTimeout);
-      if (nativeDetectionTimeout !== null) clearTimeout(nativeDetectionTimeout);
+      if (scanTimeout !== null) clearTimeout(scanTimeout);
       const scan = matchBarcodeScan(MEDICATIONS, decodedText);
       const medication = scan.medication;
       if (medication) {
@@ -93,50 +151,28 @@ export default function MedicationCapture({ onMedicationFound, onSearchText }: M
         onMedicationFoundRef.current(medication.id, 'barcode');
         setFeedback(`Barcode matched ${medication.brandName}.`);
       } else {
-        setCapturedText({ label: 'Scanned barcode — not in the local catalogue', value: scan.decodedBarcode });
+        setCapturedText({ label: 'Scanned barcode — not in the Irish reference catalogue', value: scan.decodedBarcode });
         onSearchTextRef.current?.(scan.decodedBarcode);
-        setFeedback('The code is shown below and in medication search. Clear the search to browse listed medicines.');
+        setFeedback(createUnmatchedBarcodeFeedback(scan.decodedBarcode));
       }
       setScannerOpen(false);
     };
 
-    const startNativeBarcodeFallback = async () => {
+    const initializeNativeBarcodeDetector = async () => {
       const BarcodeDetectorApi = (window as Window & {
         BarcodeDetector?: NativeBarcodeDetectorConstructor;
       }).BarcodeDetector;
-      if (!BarcodeDetectorApi?.getSupportedFormats) return;
+      if (!BarcodeDetectorApi?.getSupportedFormats) return null;
 
       try {
         const supportedFormats = await BarcodeDetectorApi.getSupportedFormats();
-        const formats = ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128', 'code_39', 'itf']
+        const formats = NATIVE_BARCODE_FORMATS
           .filter((format) => supportedFormats.includes(format));
-        if (cancelled || handled || formats.length === 0) return;
-
-        const detector = new BarcodeDetectorApi({ formats });
-        const video = document.getElementById(SCANNER_ELEMENT_ID)?.querySelector('video');
-        if (!(video instanceof HTMLVideoElement)) return;
-
-        const scanFrame = async () => {
-          if (cancelled || handled || video.readyState < 2) return;
-          try {
-            const results = await detector.detect(video);
-            const result = results.find((barcode) => formats.includes(barcode.format) && barcode.rawValue);
-            if (result) {
-              handleDecodedBarcode(result.rawValue);
-              return;
-            }
-          } catch (cause) {
-            console.error('Native barcode detection failed; the software scanner remains active.', cause);
-            return;
-          }
-          nativeDetectionTimeout = setTimeout(() => {
-            void scanFrame();
-          }, 200);
-        };
-
-        void scanFrame();
+        if (cancelled || handled || formats.length === 0) return null;
+        return new BarcodeDetectorApi({ formats });
       } catch (cause) {
         console.error('Could not initialize native barcode detection; the software scanner remains active.', cause);
+        return null;
       }
     };
 
@@ -148,65 +184,120 @@ export default function MedicationCapture({ onMedicationFound, onSearchText }: M
           throw new Error('Camera access is not available in this browser.');
         }
 
-        const { Html5Qrcode, Html5QrcodeSupportedFormats } = await import('html5-qrcode');
+        const videoConstraints: MediaTrackConstraints = {
+          width: { ideal: 1920 },
+          height: { ideal: 1080 },
+          ...(selectedCameraId
+            ? { deviceId: { exact: selectedCameraId } }
+            : { facingMode: { ideal: 'environment' } }),
+        };
+        stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: videoConstraints });
+        if (cancelled) {
+          stream.getTracks().forEach((track) => track.stop());
+          return;
+        }
+        streamRef.current = stream;
+
+        const video = previewVideo;
+        if (!video) throw new Error('The camera preview could not be initialized.');
+        video.srcObject = stream;
+        await video.play();
+
+        const track = stream.getVideoTracks()[0];
+        if (track) {
+          const capabilities = typeof track.getCapabilities === 'function'
+            ? track.getCapabilities() as ExtendedMediaTrackCapabilities
+            : {};
+          setTorchSupported(capabilities.torch === true);
+          setTorchOn(false);
+          if (capabilities.focusMode?.includes('continuous')) {
+            try {
+              await track.applyConstraints({
+                advanced: [{ focusMode: 'continuous' } as ExtendedMediaTrackConstraintSet],
+              });
+            } catch (cause) {
+              console.warn('Continuous camera focus could not be enabled; scanning will continue.', cause);
+            }
+          }
+        }
+
+        try {
+          const devices = await navigator.mediaDevices.enumerateDevices();
+          setCameraDevices(devices.filter((device) => device.kind === 'videoinput'));
+        } catch (cause) {
+          console.error('Could not enumerate camera lenses; the default rear camera remains active.', cause);
+        }
+        nativeDetector = await initializeNativeBarcodeDetector();
         if (cancelled) return;
 
-        const scanner = new Html5Qrcode(SCANNER_ELEMENT_ID, {
-          verbose: false,
-          useBarCodeDetectorIfSupported: false,
-          formatsToSupport: [
-            Html5QrcodeSupportedFormats.EAN_13,
-            Html5QrcodeSupportedFormats.EAN_8,
-            Html5QrcodeSupportedFormats.UPC_A,
-            Html5QrcodeSupportedFormats.UPC_E,
-            Html5QrcodeSupportedFormats.CODE_128,
-            Html5QrcodeSupportedFormats.CODE_39,
-            Html5QrcodeSupportedFormats.ITF,
-          ],
-        });
-        scannerRef.current = scanner;
-        const startPromise = scanner.start(
-          { facingMode: 'environment' },
-          {
-            fps: 15,
-            qrbox: (viewfinderWidth, viewfinderHeight) => ({
-              width: Math.max(1, Math.min(420, Math.floor(viewfinderWidth * 0.95))),
-              height: Math.max(1, Math.min(180, Math.floor(viewfinderHeight * 0.8))),
-            }),
-            videoConstraints: {
-              facingMode: { ideal: 'environment' },
-              width: { ideal: 1280 },
-              height: { ideal: 720 },
-            },
-          },
-          handleDecodedBarcode,
-          () => {},
-        );
-        void startPromise
-          .then(async () => {
-            if (cancelled && scanner.isScanning) await scanner.stop();
-          })
-          .catch((cause: unknown) => {
-            console.error('Could not stop the camera after a pending permission request.', cause);
-          });
-        await Promise.race([
-          startPromise,
-          new Promise<never>((_resolve, reject) => {
-            cameraTimeout = setTimeout(
-              () => reject(new Error('Camera startup timed out after 20 seconds. Try image OCR or manual search.')),
-              20000,
-            );
-          }),
-        ]);
-        if (!cancelled) {
-          setFeedback('Camera is active. Keep the full barcode in view and hold still while it focuses.');
-          void startNativeBarcodeFallback();
-          noDetectionTimeout = setTimeout(() => {
-            if (!cancelled && !handled) {
-              setFeedback('No barcode detected yet. Adjust the distance until the bars are sharp and fully visible.');
+        const frameCanvas = document.createElement('canvas');
+        const grayscaleCanvas = document.createElement('canvas');
+        const rotatedCanvas = document.createElement('canvas');
+        const rotatedGrayscaleCanvas = document.createElement('canvas');
+        const frameContext = frameCanvas.getContext('2d', { willReadFrequently: true });
+        if (!frameContext) throw new Error('The browser could not prepare a barcode image.');
+
+        const scanFrame = async () => {
+          if (cancelled || handled) return;
+          if (
+            video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA
+            && video.videoWidth > 0
+            && video.videoHeight > 0
+          ) {
+            try {
+              if (nativeDetector) {
+                try {
+                  const results = await nativeDetector.detect(video);
+                  const result = results.find(
+                    (barcode) => NATIVE_BARCODE_FORMATS.includes(barcode.format) && barcode.rawValue,
+                  );
+                  if (result) {
+                    handleDecodedBarcode(result.rawValue);
+                    return;
+                  }
+                } catch (cause) {
+                  console.error('Native barcode detection failed; switching to software decoding.', cause);
+                  nativeDetector = null;
+                }
+              }
+
+              resizeCanvas(frameCanvas, video.videoWidth, video.videoHeight);
+              frameContext.drawImage(video, 0, 0, frameCanvas.width, frameCanvas.height);
+              function* frameVariants() {
+                yield frameCanvas;
+                createGrayscaleCanvas(frameCanvas, grayscaleCanvas);
+                yield grayscaleCanvas;
+                createRotatedCanvas(frameCanvas, rotatedCanvas);
+                yield rotatedCanvas;
+                createGrayscaleCanvas(rotatedCanvas, rotatedGrayscaleCanvas);
+                yield rotatedGrayscaleCanvas;
+              }
+
+              const decoded = decodeBarcodeCanvases(frameVariants());
+              if (decoded) {
+                handleDecodedBarcode(decoded);
+                return;
+              }
+            } catch (cause) {
+              if (!decodeErrorReported) {
+                decodeErrorReported = true;
+                console.error('Software barcode decoding failed for a camera frame.', cause);
+                setFeedback('Barcode decoding had a camera-frame error. Keep the package steady or try image OCR.');
+              }
             }
-          }, 10000);
-        }
+          }
+          scanTimeout = setTimeout(() => {
+            void scanFrame();
+          }, 350);
+        };
+
+        setFeedback('Scanning barcode... hold steady 15-20 cm away with the full code visible.');
+        noDetectionTimeout = setTimeout(() => {
+          if (!cancelled && !handled) {
+            setFeedback('No barcode detected yet. Adjust the distance until the bars and quiet zones are sharp and fully visible.');
+          }
+        }, 10000);
+        void scanFrame();
       } catch (cause) {
         if (!cancelled) {
           const reason = cause instanceof Error ? cause.message : 'Camera permission was denied or unavailable.';
@@ -214,7 +305,6 @@ export default function MedicationCapture({ onMedicationFound, onSearchText }: M
           setScannerOpen(false);
         }
       } finally {
-        if (cameraTimeout !== null) clearTimeout(cameraTimeout);
         if (cancelled && noDetectionTimeout !== null) clearTimeout(noDetectionTimeout);
         if (!cancelled) setBusy(false);
       }
@@ -224,21 +314,32 @@ export default function MedicationCapture({ onMedicationFound, onSearchText }: M
 
     return () => {
       cancelled = true;
-      if (cameraTimeout !== null) clearTimeout(cameraTimeout);
       if (noDetectionTimeout !== null) clearTimeout(noDetectionTimeout);
-      if (nativeDetectionTimeout !== null) clearTimeout(nativeDetectionTimeout);
-      const scanner = scannerRef.current;
-      scannerRef.current = null;
-      if (scanner) {
-        const stop = scanner.isScanning ? scanner.stop() : Promise.resolve();
-        void stop
-          .then(() => scanner.clear())
-          .catch((cause: unknown) => {
-            console.error('Could not stop the medication barcode camera cleanly.', cause);
-          });
+      if (scanTimeout !== null) clearTimeout(scanTimeout);
+      const activeStream = streamRef.current ?? stream;
+      streamRef.current = null;
+      if (activeStream) {
+        activeStream.getTracks().forEach((track) => track.stop());
       }
+      if (previewVideo) previewVideo.srcObject = null;
     };
-  }, [scannerOpen]);
+  }, [scannerOpen, selectedCameraId]);
+
+  const toggleTorch = async () => {
+    const track = streamRef.current?.getVideoTracks()[0];
+    if (!track || !torchSupported) return;
+
+    const nextTorchState = !torchOn;
+    try {
+      await track.applyConstraints({
+        advanced: [{ torch: nextTorchState } as ExtendedMediaTrackConstraintSet],
+      });
+      setTorchOn(nextTorchState);
+    } catch (cause) {
+      const reason = cause instanceof Error ? cause.message : 'The camera rejected the flashlight setting.';
+      setFeedback(`Could not ${nextTorchState ? 'turn on' : 'turn off'} the flashlight: ${reason}`);
+    }
+  };
 
   const getOcrWorker = (): Promise<OcrWorker> => {
     if (!workerPromiseRef.current) {
@@ -323,7 +424,7 @@ export default function MedicationCapture({ onMedicationFound, onSearchText }: M
         </Pressable>
         <Pressable
           accessibilityRole="button"
-          disabled={busy}
+          disabled={busy || scannerOpen}
           onPress={() => {
             setFeedback(null);
             setCapturedText(null);
@@ -343,8 +444,45 @@ export default function MedicationCapture({ onMedicationFound, onSearchText }: M
         style={{ display: 'none' }}
       />
       <View style={[styles.scannerFrame, !scannerOpen && styles.hidden]}>
-        <div id={SCANNER_ELEMENT_ID} style={{ minHeight: 200, width: '100%' }} />
+        <video
+          ref={videoRef}
+          aria-label="Live medication barcode camera preview"
+          autoPlay
+          playsInline
+          muted
+          style={{ backgroundColor: '#111827', height: 240, maxHeight: 320, objectFit: 'contain', width: '100%' }}
+        />
       </View>
+      {scannerOpen && cameraDevices.length > 1 ? (
+        <View style={styles.cameraSelector}>
+          <Text style={styles.status}>Camera lens</Text>
+          <select
+            aria-label="Select camera lens"
+            disabled={busy}
+            value={selectedCameraId}
+            onChange={(event) => setSelectedCameraId(event.currentTarget.value)}
+            style={{ borderColor: '#B8C9DF', borderRadius: 7, color: '#344054', maxWidth: '100%', padding: 7 }}
+          >
+            <option value="">Rear camera (automatic)</option>
+            {cameraDevices.map((device, index) => (
+              <option key={device.deviceId} value={device.deviceId}>
+                {device.label || `Camera lens ${index + 1}`}
+              </option>
+            ))}
+          </select>
+        </View>
+      ) : null}
+      {scannerOpen && torchSupported ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={torchOn ? 'Turn camera flashlight off' : 'Turn camera flashlight on'}
+          disabled={busy}
+          onPress={() => void toggleTorch()}
+          style={({ pressed }) => [styles.torchButton, pressed && styles.pressed, busy && styles.disabled]}
+        >
+          <Text style={styles.torchText}>{torchOn ? 'Turn flashlight off' : 'Turn flashlight on'}</Text>
+        </Pressable>
+      ) : null}
       {busy ? (
         <Text style={styles.status}>
           {scannerOpen
@@ -355,9 +493,17 @@ export default function MedicationCapture({ onMedicationFound, onSearchText }: M
         </Text>
       ) : null}
       {scannerOpen && !busy ? (
-        <Text style={styles.status}>Camera is scanning. Keep the full barcode visible and hold still.</Text>
+        <Text accessibilityLiveRegion="polite" style={styles.status}>
+          Scanning barcode... hold steady 15-20 cm away with the full code visible.
+        </Text>
       ) : null}
-      {feedback ? <Text accessibilityLiveRegion="polite" style={styles.feedback}>{feedback}</Text> : null}
+      {feedback?.startsWith('Barcode detected:') ? (
+        <View accessibilityRole="alert" style={styles.barcodeFeedback}>
+          <Text accessibilityLiveRegion="assertive" style={styles.barcodeFeedbackText}>{feedback}</Text>
+        </View>
+      ) : feedback ? (
+        <Text accessibilityLiveRegion="polite" style={styles.feedback}>{feedback}</Text>
+      ) : null}
       {capturedText ? (
         <View style={styles.capturedTextContainer}>
           <Text style={styles.capturedTextLabel}>{capturedText.label}</Text>
@@ -386,9 +532,14 @@ const styles = StyleSheet.create({
   secondaryButton: { borderWidth: 1, borderColor: '#B8C9DF', backgroundColor: '#FFFFFF' },
   secondaryText: { color: '#315C96', fontSize: 11, fontWeight: '700' },
   scannerFrame: { overflow: 'hidden', borderRadius: 9, marginTop: 10, backgroundColor: '#FFFFFF' },
+  cameraSelector: { gap: 5, marginTop: 8 },
+  torchButton: { alignSelf: 'flex-start', borderRadius: 8, backgroundColor: '#FFFFFF', marginTop: 8, paddingVertical: 8, paddingHorizontal: 10 },
+  torchText: { color: '#315C96', fontSize: 11, fontWeight: '700' },
   hidden: { display: 'none' },
   status: { color: '#536981', fontSize: 11, marginTop: 9 },
   feedback: { color: '#344054', fontSize: 11, lineHeight: 16, marginTop: 9 },
+  barcodeFeedback: { backgroundColor: '#FFF4D6', borderColor: '#E4A11B', borderWidth: 1, borderRadius: 9, marginTop: 9, padding: 10 },
+  barcodeFeedbackText: { color: '#6B4E00', fontSize: 12, fontWeight: '700', lineHeight: 18 },
   capturedTextContainer: { padding: 9, marginTop: 9, borderRadius: 8, backgroundColor: '#FFFFFF' },
   capturedTextLabel: { color: '#536981', fontSize: 10, fontWeight: '700', marginBottom: 4 },
   capturedTextValue: { color: '#344054', fontSize: 12, lineHeight: 17 },
