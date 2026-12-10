@@ -1,8 +1,9 @@
-import { useCallback, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useCallback, useMemo, useState } from 'react';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useFocusEffect } from 'expo-router';
 
 import { deleteMedicationComparison, listMedicationComparisons } from '@/src/db/repositories/medicationComparisonRepo';
+import { filterComparisonHistory } from '@/src/services/historyFilter';
 import type { MedicationComparison } from '@/src/types/medicationComparison';
 
 function formatEuro(amount: number): string {
@@ -24,6 +25,11 @@ export default function HistoryScreen() {
   const [loading, setLoading] = useState(true);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [query, setQuery] = useState('');
+  const filteredComparisons = useMemo(
+    () => filterComparisonHistory(comparisons, query),
+    [comparisons, query],
+  );
 
   const loadComparisons = useCallback(async () => {
     try {
@@ -60,6 +66,29 @@ export default function HistoryScreen() {
       <Text style={styles.eyebrow}>ON THIS DEVICE</Text>
       <Text style={styles.title}>Saved comparisons</Text>
       <Text style={styles.subtitle}>Your price checks stay in local SQLite storage.</Text>
+      {comparisons.length > 0 ? (
+        <View style={styles.searchRow}>
+          <TextInput
+            accessibilityLabel="Search history by medication or pharmacy"
+            onChangeText={setQuery}
+            placeholder="Medication, pharmacy, or notes"
+            placeholderTextColor="#8A93A2"
+            returnKeyType="search"
+            style={styles.searchInput}
+            value={query}
+          />
+          {query ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Clear history search"
+              onPress={() => setQuery('')}
+              style={({ pressed }) => [styles.clearButton, pressed && styles.pressed]}
+            >
+              <Text style={styles.clearText}>Clear</Text>
+            </Pressable>
+          ) : null}
+        </View>
+      ) : null}
       {loading ? (
         <ActivityIndicator style={styles.loader} color="#315C96" />
       ) : error && comparisons.length === 0 ? (
@@ -69,9 +98,21 @@ export default function HistoryScreen() {
           <Text style={styles.emptyTitle}>No comparisons saved</Text>
           <Text style={styles.emptyText}>Compare a medication price and save it to see it here.</Text>
         </View>
+      ) : filteredComparisons.length === 0 ? (
+        <View style={styles.empty}>
+          <Text style={styles.emptyTitle}>No matching comparisons</Text>
+          <Text style={styles.emptyText}>Try another medication or pharmacy, or clear your search.</Text>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => setQuery('')}
+            style={({ pressed }) => [styles.resetButton, pressed && styles.pressed]}
+          >
+            <Text style={styles.resetText}>Clear search</Text>
+          </Pressable>
+        </View>
       ) : (
         <View style={styles.list}>
-          {comparisons.map((item) => (
+          {filteredComparisons.map((item) => (
             <View key={item.id} style={styles.card}>
               <View style={styles.cardHeading}>
                 <View style={styles.cardCopy}>
@@ -110,9 +151,15 @@ const styles = StyleSheet.create({
   title: { color: '#182230', fontSize: 29, fontWeight: '800', letterSpacing: -0.7 },
   subtitle: { color: '#667085', fontSize: 13, lineHeight: 19, marginTop: 8, marginBottom: 20 },
   loader: { marginTop: 28 },
+  searchRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 16 },
+  searchInput: { flex: 1, minWidth: 0, paddingVertical: 11, paddingHorizontal: 12, borderRadius: 10, borderWidth: 1, borderColor: '#D7DEE8', backgroundColor: '#FFFFFF', color: '#182230', fontSize: 13 },
+  clearButton: { paddingVertical: 10, paddingHorizontal: 8 },
+  clearText: { color: '#315C96', fontSize: 12, fontWeight: '700' },
   empty: { alignItems: 'center', padding: 24, marginTop: 12, borderRadius: 16, backgroundColor: '#FFFFFF' },
   emptyTitle: { color: '#182230', fontSize: 16, fontWeight: '700' },
   emptyText: { color: '#667085', fontSize: 13, lineHeight: 19, marginTop: 7, textAlign: 'center' },
+  resetButton: { paddingVertical: 10, paddingHorizontal: 12, marginTop: 7 },
+  resetText: { color: '#315C96', fontSize: 12, fontWeight: '700' },
   list: { gap: 11 },
   card: { padding: 15, borderRadius: 15, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#E4E8EF' },
   cardHeading: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 10 },
