@@ -1,5 +1,6 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import type { ScrollViewInstance } from 'react-native';
 
 import { PRICE_DATA_DISCLAIMER, MEDICATIONS } from '@/src/data/medications';
 import MedicationCapture from '@/src/components/MedicationCapture';
@@ -30,6 +31,9 @@ function formatEuro(amount: number): string {
 }
 
 export default function CompareScreen() {
+  const scrollViewRef = useRef<ScrollViewInstance | null>(null);
+  const medicationCardYRef = useRef(0);
+  const scrollToMedicationCardRef = useRef(false);
   const [query, setQuery] = useState('');
   const [selectedId, setSelectedId] = useState(MEDICATIONS[0]?.id ?? '');
   const [paidPriceInput, setPaidPriceInput] = useState('');
@@ -98,13 +102,18 @@ export default function CompareScreen() {
   const selectCapturedMedication = (medicationId: string) => {
     const capturedMedication = MEDICATIONS.find((item) => item.id === medicationId);
     if (!capturedMedication) return;
+    scrollToMedicationCardRef.current = true;
     setSelectedId(capturedMedication.id);
     setQuery(capturedMedication.brandName);
     setSavedMessage(null);
   };
 
   return (
-    <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
+    <ScrollView
+      ref={scrollViewRef}
+      contentContainerStyle={styles.container}
+      keyboardShouldPersistTaps="handled"
+    >
       <View style={styles.header}>
         <Text style={styles.eyebrow}>IRISH MEDICATION PRICE GUIDE</Text>
         <Text style={styles.title}>Compare a price</Text>
@@ -149,7 +158,18 @@ export default function CompareScreen() {
       )}
 
       {medication ? (
-        <View style={styles.card}>
+        <View
+          style={styles.card}
+          onLayout={(event) => {
+            medicationCardYRef.current = event.nativeEvent.layout.y;
+            if (scrollToMedicationCardRef.current) {
+              scrollToMedicationCardRef.current = false;
+              requestAnimationFrame(() => {
+                scrollViewRef.current?.scrollTo({ y: medicationCardYRef.current, animated: true });
+              });
+            }
+          }}
+        >
           <Text style={styles.sectionLabel}>Your price</Text>
           <Text style={styles.medicationTitle}>{medication.brandName}</Text>
           <Text style={styles.muted}>{medication.activeIngredient} · {medication.strength} · {medication.packSize}</Text>

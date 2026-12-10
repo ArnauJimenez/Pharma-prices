@@ -3,7 +3,7 @@ import type { ChangeEvent } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { MEDICATIONS } from '@/src/data/medications';
-import { findMedicationByBarcode, matchMedicationFromOcr } from '@/src/services/captureMatching';
+import { matchBarcodeScan, matchMedicationFromOcr } from '@/src/services/captureMatching';
 
 interface MedicationCaptureProps {
   onMedicationFound: (medicationId: string) => void;
@@ -101,15 +101,16 @@ export default function MedicationCapture({ onMedicationFound, onSearchText }: M
           (decodedText) => {
             if (handled) return;
             handled = true;
-            const medication = findMedicationByBarcode(MEDICATIONS, decodedText);
+            const scan = matchBarcodeScan(MEDICATIONS, decodedText);
+            const medication = scan.medication;
             if (medication) {
               setCapturedText(null);
               onMedicationFoundRef.current(medication.id);
               setFeedback(`Barcode matched ${medication.brandName}.`);
             } else {
-              setCapturedText({ label: 'Scanned barcode', value: decodedText });
-              onSearchTextRef.current?.(decodedText);
-              setFeedback('Barcode not found in the local catalogue. Its value is shown below and in medication search.');
+              setCapturedText({ label: 'Scanned barcode — not in the local catalogue', value: scan.decodedBarcode });
+              onSearchTextRef.current?.(scan.decodedBarcode);
+              setFeedback('The code is shown below and in medication search. Clear the search to browse listed medicines.');
             }
             setScannerOpen(false);
           },
@@ -289,7 +290,7 @@ export default function MedicationCapture({ onMedicationFound, onSearchText }: M
             onPress={() => onSearchTextRef.current?.(capturedText.value)}
             style={({ pressed }) => [styles.searchCapturedButton, pressed && styles.pressed]}
           >
-            <Text style={styles.searchCapturedText}>Use in medication search</Text>
+            <Text style={styles.searchCapturedText}>Search catalogue with this value</Text>
           </Pressable>
         </View>
       ) : null}

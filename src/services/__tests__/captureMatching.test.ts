@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { MEDICATIONS } from '../../data/medications';
-import { findMedicationByBarcode, matchMedicationFromOcr } from '../captureMatching';
+import { findMedicationByBarcode, matchBarcodeScan, matchMedicationFromOcr } from '../captureMatching';
 
 describe('findMedicationByBarcode', () => {
   const medicationWithBarcode = {
@@ -25,6 +25,20 @@ describe('findMedicationByBarcode', () => {
 
   it('returns no catalogue match for a decodable EAN-13 that is not configured', () => {
     expect(findMedicationByBarcode(MEDICATIONS, '4006381333931')).toBeNull();
+  });
+
+  it('keeps the decoded barcode visible in the scan result when the catalogue has no match', () => {
+    expect(matchBarcodeScan(MEDICATIONS, '4006381333931')).toEqual({
+      decodedBarcode: '4006381333931',
+      medication: null,
+    });
+  });
+
+  it('returns the matched medication with its original decoded barcode', () => {
+    expect(matchBarcodeScan(MEDICATIONS, '5000167056549')).toEqual({
+      decodedBarcode: '5000167056549',
+      medication: MEDICATIONS[0],
+    });
   });
 });
 

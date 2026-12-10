@@ -26,6 +26,21 @@ export function findMedicationByBarcode(
   return medications.find((medication) => medication.barcode?.replace(/\D/g, '') === barcode) ?? null;
 }
 
+export interface BarcodeScanMatch {
+  decodedBarcode: string;
+  medication: Medication | null;
+}
+
+export function matchBarcodeScan(
+  medications: readonly Medication[],
+  decodedBarcode: string,
+): BarcodeScanMatch {
+  return {
+    decodedBarcode,
+    medication: findMedicationByBarcode(medications, decodedBarcode),
+  };
+}
+
 export function matchMedicationFromOcr(
   medications: readonly Medication[],
   recognizedText: string,
