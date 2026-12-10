@@ -5,6 +5,8 @@ import type { ScrollViewInstance } from 'react-native';
 import { PRICE_DATA_DISCLAIMER, MEDICATIONS } from '@/src/data/medications';
 import MedicationCapture from '@/src/components/MedicationCapture';
 import { createMedicationComparison } from '@/src/db/repositories/medicationComparisonRepo';
+import { createScanMatchNotice } from '@/src/services/scanMatchFeedback';
+import type { ScanMatchMethod } from '@/src/services/scanMatchFeedback';
 import {
   comparePrice,
   estimateGenericSavings,
@@ -43,6 +45,7 @@ export default function CompareScreen() {
   const [saving, setSaving] = useState(false);
   const [savedMessage, setSavedMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [scanMatch, setScanMatch] = useState<{ medicationId: string; method: ScanMatchMethod } | null>(null);
 
   const matches = useMemo(() => searchMedications(MEDICATIONS, query), [query]);
   const medication = MEDICATIONS.find((item) => item.id === selectedId) ?? MEDICATIONS[0];
@@ -99,14 +102,24 @@ export default function CompareScreen() {
     }
   };
 
-  const selectCapturedMedication = (medicationId: string) => {
+  const selectMedication = (medicationId: string) => {
+    setSelectedId(medicationId);
+    setScanMatch(null);
+  };
+
+  const selectCapturedMedication = (medicationId: string, method: ScanMatchMethod) => {
     const capturedMedication = MEDICATIONS.find((item) => item.id === medicationId);
     if (!capturedMedication) return;
     scrollToMedicationCardRef.current = true;
     setSelectedId(capturedMedication.id);
+    setScanMatch({ medicationId: capturedMedication.id, method });
     setQuery(capturedMedication.brandName);
     setSavedMessage(null);
   };
+
+  const scanMatchNotice = medication && scanMatch?.medicationId === medication.id
+    ? createScanMatchNotice(medication, scanMatch.method)
+    : null;
 
   return (
     <ScrollView
@@ -140,7 +153,7 @@ export default function CompareScreen() {
               key={item.id}
               accessibilityRole="button"
               accessibilityState={{ selected: item.id === selectedId }}
-              onPress={() => setSelectedId(item.id)}
+              onPress={() => selectMedication(item.id)}
               style={({ pressed }) => [
                 styles.result,
                 item.id === selectedId && styles.selectedResult,
@@ -170,6 +183,22 @@ export default function CompareScreen() {
             }
           }}
         >
+          {scanMatchNotice ? (
+            <View style={styles.matchBanner}>
+              <View style={styles.matchCopy}>
+                <Text accessibilityLiveRegion="polite" style={styles.matchTitle}>{scanMatchNotice.title}</Text>
+                <Text style={styles.matchDetail}>{scanMatchNotice.details}</Text>
+              </View>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Dismiss scan match confirmation"
+                onPress={() => setScanMatch(null)}
+                style={({ pressed }) => [styles.dismissButton, pressed && styles.pressed]}
+              >
+                <Text style={styles.dismissText}>Dismiss</Text>
+              </Pressable>
+            </View>
+          ) : null}
           <Text style={styles.sectionLabel}>Your price</Text>
           <Text style={styles.medicationTitle}>{medication.brandName}</Text>
           <Text style={styles.muted}>{medication.activeIngredient} · {medication.strength} · {medication.packSize}</Text>
@@ -296,6 +325,12 @@ const styles = StyleSheet.create({
   resultDetail: { color: '#667085', fontSize: 11, marginTop: 4 },
   resultPrice: { color: '#315C96', fontSize: 12, fontWeight: '800' },
   emptySearch: { color: '#667085', fontSize: 12, paddingVertical: 13 },
+  matchBanner: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 13, marginTop: 12, borderRadius: 12, borderWidth: 1, borderColor: '#9CC7AB', backgroundColor: '#EDF8F0' },
+  matchCopy: { flex: 1 },
+  matchTitle: { color: '#1F5E38', fontSize: 13, lineHeight: 18, fontWeight: '800' },
+  matchDetail: { color: '#41634D', fontSize: 11, lineHeight: 16, marginTop: 3 },
+  dismissButton: { paddingVertical: 8, paddingHorizontal: 5 },
+  dismissText: { color: '#315C96', fontSize: 11, fontWeight: '700' },
   card: { padding: 16, borderRadius: 15, borderWidth: 1, borderColor: '#E4E8EF', backgroundColor: '#FFFFFF', marginTop: 16 },
   medicationTitle: { color: '#182230', fontSize: 18, fontWeight: '800' },
   muted: { color: '#667085', fontSize: 12, lineHeight: 18, marginTop: 5 },

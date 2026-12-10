@@ -4,9 +4,10 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { MEDICATIONS } from '@/src/data/medications';
 import { matchBarcodeScan, matchMedicationFromOcr } from '@/src/services/captureMatching';
+import type { ScanMatchMethod } from '@/src/services/scanMatchFeedback';
 
 interface MedicationCaptureProps {
-  onMedicationFound: (medicationId: string) => void;
+  onMedicationFound: (medicationId: string, method: ScanMatchMethod) => void;
   onSearchText?: (text: string) => void;
 }
 
@@ -105,7 +106,7 @@ export default function MedicationCapture({ onMedicationFound, onSearchText }: M
             const medication = scan.medication;
             if (medication) {
               setCapturedText(null);
-              onMedicationFoundRef.current(medication.id);
+              onMedicationFoundRef.current(medication.id, 'barcode');
               setFeedback(`Barcode matched ${medication.brandName}.`);
             } else {
               setCapturedText({ label: 'Scanned barcode — not in the local catalogue', value: scan.decodedBarcode });
@@ -204,7 +205,7 @@ export default function MedicationCapture({ onMedicationFound, onSearchText }: M
       if (!mountedRef.current) return;
       const medication = matchMedicationFromOcr(MEDICATIONS, result.data.text);
       if (medication) {
-        onMedicationFoundRef.current(medication.id);
+        onMedicationFoundRef.current(medication.id, 'ocr');
         setFeedback(`Package text matched ${medication.brandName}.`);
       } else {
         const snippet = result.data.text.replace(/\s+/g, ' ').trim().slice(0, 240);

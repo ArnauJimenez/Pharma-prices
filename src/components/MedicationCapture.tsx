@@ -1,7 +1,8 @@
 import { StyleSheet, Text, View } from 'react-native';
+import type { ScanMatchMethod } from '@/src/services/scanMatchFeedback';
 
 interface MedicationCaptureProps {
-  onMedicationFound: (medicationId: string) => void;
+  onMedicationFound: (medicationId: string, method: ScanMatchMethod) => void;
   onSearchText?: (text: string) => void;
 }
 

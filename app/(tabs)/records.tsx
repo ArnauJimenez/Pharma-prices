@@ -9,8 +9,14 @@ function formatEuro(amount: number): string {
   return new Intl.NumberFormat('en-IE', { style: 'currency', currency: 'EUR' }).format(amount);
 }
 
-function formatDate(value: string): string {
-  return new Date(value).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+function formatTimestamp(value: string): string {
+  return new Date(value).toLocaleString(undefined, {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  });
 }
 
 export default function HistoryScreen() {
@@ -80,7 +86,7 @@ export default function HistoryScreen() {
               <Text style={styles.detail}>
                 {formatEuro(Math.abs(item.deltaEur))} {item.deltaEur < 0 ? 'below' : 'above'} reference · {formatEuro(item.monthlyOutOfPocketEur)}/month ({item.scheme.replace('_', ' ')})
               </Text>
-              <Text style={styles.date}>Saved {formatDate(item.createdAt)}</Text>
+              <Text style={styles.date}>Saved {formatTimestamp(item.createdAt)}</Text>
               <Pressable
                 accessibilityRole="button"
                 disabled={deletingId === item.id}
