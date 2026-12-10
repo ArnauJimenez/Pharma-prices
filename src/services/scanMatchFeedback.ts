@@ -1,10 +1,18 @@
 import type { Medication } from '@/src/data/medications';
+import { matchBarcodeScan } from '@/src/services/captureMatching';
 
 export type ScanMatchMethod = 'barcode' | 'ocr';
 
 export interface ScanMatchNotice {
   title: string;
   details: string;
+}
+
+export interface BarcodeCaptureResult {
+  decodedBarcode: string;
+  medication: Medication | null;
+  format: string;
+  feedback: string;
 }
 
 export const UNMATCHED_BARCODE_COOLDOWN_MS = 5000;
@@ -25,6 +33,19 @@ export function createBarcodeCaptureFeedback(
   return medicationName
     ? createMatchedBarcodeFeedback(medicationName)
     : createUnmatchedBarcodeFeedback(barcode, format);
+}
+
+export function resolveBarcodeCaptureResult(
+  medications: readonly Medication[],
+  barcode: string,
+  format: string,
+): BarcodeCaptureResult {
+  const scan = matchBarcodeScan(medications, barcode);
+  return {
+    ...scan,
+    format,
+    feedback: createBarcodeCaptureFeedback(scan.medication?.brandName ?? null, scan.decodedBarcode, format),
+  };
 }
 
 export function shouldReportUnmatchedBarcode(

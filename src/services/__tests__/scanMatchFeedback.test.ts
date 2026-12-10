@@ -6,6 +6,7 @@ import {
   createMatchedBarcodeFeedback,
   createScanMatchNotice,
   createUnmatchedBarcodeFeedback,
+  resolveBarcodeCaptureResult,
   shouldReportUnmatchedBarcode,
 } from '@/src/services/scanMatchFeedback';
 
@@ -35,6 +36,21 @@ describe('createScanMatchNotice', () => {
     expect(createBarcodeCaptureFeedback(null, '4006381333931', 'EAN-13')).toContain(
       'Barcode detected: 4006381333931 (EAN-13)',
     );
+  });
+
+  it('resolves decoded catalogue and unknown barcodes directly into visible feedback', () => {
+    expect(resolveBarcodeCaptureResult(MEDICATIONS, '5000167056549', 'EAN-13')).toMatchObject({
+      decodedBarcode: '5000167056549',
+      medication: MEDICATIONS[0],
+      format: 'EAN-13',
+      feedback: 'Barcode matched Nurofen.',
+    });
+    expect(resolveBarcodeCaptureResult(MEDICATIONS, '4006381333931', 'EAN-13')).toMatchObject({
+      decodedBarcode: '4006381333931',
+      medication: null,
+      format: 'EAN-13',
+      feedback: 'Barcode detected: 4006381333931 (EAN-13) — Not in Irish reference catalogue yet (search by name below)',
+    });
   });
 
   it('clearly reports a decoded barcode that is not in the reference catalogue', () => {

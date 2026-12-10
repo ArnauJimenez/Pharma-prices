@@ -13,9 +13,9 @@ import {
 } from '@/src/services/barcodeDecoding';
 import type { DecodedBarcode } from '@/src/services/barcodeDecoding';
 import { requestMedicationCamera } from '@/src/services/cameraCapture';
-import { matchBarcodeScan, matchMedicationFromOcr } from '@/src/services/captureMatching';
+import { matchMedicationFromOcr } from '@/src/services/captureMatching';
 import {
-  createBarcodeCaptureFeedback,
+  resolveBarcodeCaptureResult,
   shouldReportUnmatchedBarcode,
 } from '@/src/services/scanMatchFeedback';
 import type { ScanMatchMethod } from '@/src/services/scanMatchFeedback';
@@ -188,12 +188,44 @@ export default function MedicationCapture({ onMedicationFound, onSearchText }: M
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const unmatchedBarcodeCooldownRef = useRef(new Map<string, number>());
-  const reportDecodedBarcodeRef = useRef<(barcode: string, format: string) => void>(() => undefined);
   const workerPromiseRef = useRef<Promise<OcrWorker> | null>(null);
   const mountedRef = useRef(false);
   const scannerSessionRef = useRef(0);
   const onMedicationFoundRef = useRef(onMedicationFound);
   const onSearchTextRef = useRef(onSearchText);
+  const reportDecodedBarcodeRef = useRef((barcode: string, format: string) => {
+    const result = resolveBarcodeCaptureResult(MEDICATIONS, barcode, format);
+    if (!result.medication && !shouldReportUnmatchedBarcode(
+      result.decodedBarcode,
+      unmatchedBarcodeCooldownRef.current,
+      Date.now(),
+    )) {
+      setCapturedText({ label: `Recently detected barcode (${format})`, value: result.decodedBarcode });
+      setFeedback('This barcode was scanned recently. Wait a few seconds before scanning it again.');
+      setScannerOpen(false);
+      return;
+    }
+
+    setFeedback(result.feedback);
+    try {
+      if (result.medication) {
+        setCapturedText(null);
+        onMedicationFoundRef.current(result.medication.id, 'barcode');
+      } else {
+        setCapturedText({
+          label: `Scanned barcode (${format}) — not in the Irish reference catalogue`,
+          value: result.decodedBarcode,
+        });
+        onSearchTextRef.current?.(result.decodedBarcode);
+      }
+    } catch (cause) {
+      const reason = cause instanceof Error ? cause.message : 'The application could not apply the scan result.';
+      console.error('A decoded barcode could not be applied to the medication search.', cause);
+      setCapturedText({ label: `Decoded barcode (${format})`, value: result.decodedBarcode });
+      setFeedback(`Barcode detected: ${result.decodedBarcode} (${format}), but the scan result could not be applied: ${reason}`);
+    }
+    setScannerOpen(false);
+  });
 
   useEffect(() => {
     onMedicationFoundRef.current = onMedicationFound;
@@ -202,39 +234,6 @@ export default function MedicationCapture({ onMedicationFound, onSearchText }: M
   useEffect(() => {
     onSearchTextRef.current = onSearchText;
   }, [onSearchText]);
-
-  useEffect(() => {
-    reportDecodedBarcodeRef.current = (barcode, format) => {
-      const scan = matchBarcodeScan(MEDICATIONS, barcode);
-      if (!scan.medication && !shouldReportUnmatchedBarcode(
-        scan.decodedBarcode,
-        unmatchedBarcodeCooldownRef.current,
-        Date.now(),
-      )) {
-        setCapturedText({ label: `Recently detected barcode (${format})`, value: scan.decodedBarcode });
-        setFeedback('This barcode was scanned recently. Wait a few seconds before scanning it again.');
-        setScannerOpen(false);
-        return;
-      }
-
-      if (scan.medication) {
-        setCapturedText(null);
-        onMedicationFoundRef.current(scan.medication.id, 'barcode');
-      } else {
-        setCapturedText({
-          label: `Scanned barcode (${format}) — not in the Irish reference catalogue`,
-          value: scan.decodedBarcode,
-        });
-        onSearchTextRef.current?.(scan.decodedBarcode);
-      }
-      setFeedback(createBarcodeCaptureFeedback(
-        scan.medication?.brandName ?? null,
-        scan.decodedBarcode,
-        format,
-      ));
-      setScannerOpen(false);
-    };
-  }, []);
 
   useEffect(() => {
     mountedRef.current = true;
