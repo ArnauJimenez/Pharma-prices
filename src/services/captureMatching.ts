@@ -16,14 +16,18 @@ function containsPhrase(text: string, phrase: string): boolean {
   return Boolean(phrase) && ` ${text} `.includes(` ${phrase} `);
 }
 
+function normalizeBarcode(value: string): string {
+  return value.trim().replace(/\D/g, '');
+}
+
 export function findMedicationByBarcode(
   medications: readonly Medication[],
   decodedBarcode: string,
 ): Medication | null {
-  const barcode = decodedBarcode.replace(/\D/g, '');
+  const barcode = normalizeBarcode(decodedBarcode);
   if (![8, 12, 13, 14].includes(barcode.length)) return null;
 
-  return medications.find((medication) => medication.barcode?.replace(/\D/g, '') === barcode) ?? null;
+  return medications.find((medication) => medication.barcode && normalizeBarcode(medication.barcode) === barcode) ?? null;
 }
 
 export interface BarcodeScanMatch {

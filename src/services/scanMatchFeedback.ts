@@ -7,8 +7,30 @@ export interface ScanMatchNotice {
   details: string;
 }
 
-export function createUnmatchedBarcodeFeedback(barcode: string): string {
-  return `Barcode detected: ${barcode} — Not in Irish reference catalogue yet (search by name below)`;
+export const UNMATCHED_BARCODE_COOLDOWN_MS = 5000;
+
+export function createUnmatchedBarcodeFeedback(barcode: string, format: string): string {
+  return `Barcode detected: ${barcode} (${format}) — Not in Irish reference catalogue yet (search by name below)`;
+}
+
+export function shouldReportUnmatchedBarcode(
+  barcode: string,
+  recentScans: Map<string, number>,
+  now: number,
+  cooldownMs = UNMATCHED_BARCODE_COOLDOWN_MS,
+): boolean {
+  const key = barcode.trim().toUpperCase();
+  if (!key) return false;
+
+  for (const [recentBarcode, scannedAt] of recentScans) {
+    if (now - scannedAt >= cooldownMs) recentScans.delete(recentBarcode);
+  }
+
+  const lastScannedAt = recentScans.get(key);
+  if (lastScannedAt !== undefined && now - lastScannedAt < cooldownMs) return false;
+
+  recentScans.set(key, now);
+  return true;
 }
 
 export function createScanMatchNotice(

@@ -19,6 +19,10 @@ describe('findMedicationByBarcode', () => {
   it('normalizes barcode separators and returns null for unknown or invalid values', () => {
     expect(findMedicationByBarcode([medicationWithBarcode], '4006-3813-3393-1')?.id)
       .toBe(medicationWithBarcode.id);
+    expect(findMedicationByBarcode([medicationWithBarcode], '  4006381333931 \n')?.id)
+      .toBe(medicationWithBarcode.id);
+    expect(findMedicationByBarcode([{ ...medicationWithBarcode, barcode: ' 4006381333931 ' }], '4006381333931')?.id)
+      .toBe(medicationWithBarcode.id);
     expect(findMedicationByBarcode([medicationWithBarcode], '1234567890123')).toBeNull();
     expect(findMedicationByBarcode([medicationWithBarcode], 'not a barcode')).toBeNull();
   });

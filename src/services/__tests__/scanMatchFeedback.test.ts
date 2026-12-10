@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
 import { MEDICATIONS } from '@/src/data/medications';
-import { createScanMatchNotice, createUnmatchedBarcodeFeedback } from '@/src/services/scanMatchFeedback';
+import {
+  createScanMatchNotice,
+  createUnmatchedBarcodeFeedback,
+  shouldReportUnmatchedBarcode,
+} from '@/src/services/scanMatchFeedback';
 
 describe('createScanMatchNotice', () => {
   const medication = MEDICATIONS.find((item) => item.id === 'nurofen-ibuprofen-200-24');
@@ -19,8 +23,26 @@ describe('createScanMatchNotice', () => {
   });
 
   it('clearly reports a decoded barcode that is not in the reference catalogue', () => {
-    expect(createUnmatchedBarcodeFeedback('4006381333931')).toBe(
-      'Barcode detected: 4006381333931 — Not in Irish reference catalogue yet (search by name below)',
+    expect(createUnmatchedBarcodeFeedback('4006381333931', 'EAN-13')).toBe(
+      'Barcode detected: 4006381333931 (EAN-13) — Not in Irish reference catalogue yet (search by name below)',
     );
+  });
+});
+
+describe('shouldReportUnmatchedBarcode', () => {
+  it('suppresses repeat feedback during the cooldown and allows the code again afterward', () => {
+    const recentScans = new Map<string, number>();
+
+    expect(shouldReportUnmatchedBarcode(' 4006381333931 ', recentScans, 1000, 5000)).toBe(true);
+    expect(shouldReportUnmatchedBarcode('4006381333931', recentScans, 5999, 5000)).toBe(false);
+    expect(shouldReportUnmatchedBarcode('4006381333931', recentScans, 6000, 5000)).toBe(true);
+  });
+
+  it('allows different barcodes and ignores empty values', () => {
+    const recentScans = new Map<string, number>();
+
+    expect(shouldReportUnmatchedBarcode('4006381333931', recentScans, 1000)).toBe(true);
+    expect(shouldReportUnmatchedBarcode('5012345678900', recentScans, 1001)).toBe(true);
+    expect(shouldReportUnmatchedBarcode('  ', recentScans, 1002)).toBe(false);
   });
 });

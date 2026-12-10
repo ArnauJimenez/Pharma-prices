@@ -18,17 +18,35 @@ export const MEDICATION_BARCODE_FORMATS = [
   BarcodeFormat.CODE_128,
 ] as const;
 
-export function createBarcodeDecodeHints(): Map<DecodeHintType, boolean | BarcodeFormat[]> {
-  return new Map<DecodeHintType, boolean | BarcodeFormat[]>([
-    [DecodeHintType.POSSIBLE_FORMATS, [...MEDICATION_BARCODE_FORMATS]],
-    [DecodeHintType.TRY_HARDER, true],
+export const LIVE_BARCODE_FORMATS = [
+  BarcodeFormat.EAN_13,
+  BarcodeFormat.EAN_8,
+  BarcodeFormat.UPC_A,
+  BarcodeFormat.UPC_E,
+] as const;
+
+export type BarcodeDecodeProfile = 'live' | 'full';
+
+export interface DecodedBarcode {
+  text: string;
+  format: BarcodeFormat;
+}
+
+export function createBarcodeDecodeHints(
+  profile: BarcodeDecodeProfile = 'full',
+): Map<DecodeHintType, boolean | BarcodeFormat[]> {
+  const formats = profile === 'live' ? LIVE_BARCODE_FORMATS : MEDICATION_BARCODE_FORMATS;
+  const hints = new Map<DecodeHintType, boolean | BarcodeFormat[]>([
+    [DecodeHintType.POSSIBLE_FORMATS, [...formats]],
   ]);
+  if (profile === 'full') hints.set(DecodeHintType.TRY_HARDER, true);
+  return hints;
 }
 
 export function decodeBarcodeWithFallback<T>(
   variants: Iterable<T>,
-  decode: (variant: T) => string | null,
-): string | null {
+  decode: (variant: T) => DecodedBarcode | null,
+): DecodedBarcode | null {
   for (const variant of variants) {
     const decoded = decode(variant);
     if (decoded) return decoded;
@@ -36,28 +54,56 @@ export function decodeBarcodeWithFallback<T>(
   return null;
 }
 
-export function decodeBarcodeCanvases(canvases: Iterable<HTMLCanvasElement>): string | null {
-  const reader = new MultiFormatReader();
-  reader.setHints(createBarcodeDecodeHints());
+export function formatBarcodeLabel(format: BarcodeFormat | string): string {
+  const name = typeof format === 'number' ? BarcodeFormat[format] : format;
+  switch (name.toLowerCase().replace(/[_\s]/g, '')) {
+    case 'ean13': return 'EAN-13';
+    case 'ean8': return 'EAN-8';
+    case 'upca': return 'UPC-A';
+    case 'upce': return 'UPC-E';
+    case 'code128': return 'CODE 128';
+    default: return name || 'Unknown format';
+  }
+}
 
-  try {
-    return decodeBarcodeWithFallback(canvases, (canvas) => {
-      try {
-        const source = new HTMLCanvasElementLuminanceSource(canvas);
-        const bitmap = new BinaryBitmap(new HybridBinarizer(source));
-        return reader.decodeWithState(bitmap).getText();
-      } catch (cause) {
-        if (
-          cause instanceof NotFoundException
-          || cause instanceof ChecksumException
-          || cause instanceof FormatException
-        ) {
-          return null;
+export function createBarcodeDecoder(profile: BarcodeDecodeProfile = 'full') {
+  const reader = new MultiFormatReader();
+  reader.setHints(createBarcodeDecodeHints(profile));
+
+  return {
+    decode(canvases: Iterable<HTMLCanvasElement>): DecodedBarcode | null {
+      return decodeBarcodeWithFallback(canvases, (canvas) => {
+        try {
+          const source = new HTMLCanvasElementLuminanceSource(canvas);
+          const bitmap = new BinaryBitmap(new HybridBinarizer(source));
+          const result = reader.decodeWithState(bitmap);
+          return { text: result.getText(), format: result.getBarcodeFormat() };
+        } catch (cause) {
+          if (
+            cause instanceof NotFoundException
+            || cause instanceof ChecksumException
+            || cause instanceof FormatException
+          ) {
+            return null;
+          }
+          throw cause;
         }
-        throw cause;
-      }
-    });
+      });
+    },
+    reset() {
+      reader.reset();
+    },
+  };
+}
+
+export function decodeBarcodeCanvases(
+  canvases: Iterable<HTMLCanvasElement>,
+  profile: BarcodeDecodeProfile = 'full',
+): DecodedBarcode | null {
+  const decoder = createBarcodeDecoder(profile);
+  try {
+    return decoder.decode(canvases);
   } finally {
-    reader.reset();
+    decoder.reset();
   }
 }
