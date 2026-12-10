@@ -9,6 +9,10 @@ export interface ScanMatchNotice {
 
 export const UNMATCHED_BARCODE_COOLDOWN_MS = 5000;
 
+export function createMatchedBarcodeFeedback(medicationName: string): string {
+  return `Barcode matched ${medicationName}.`;
+}
+
 export function createUnmatchedBarcodeFeedback(barcode: string, format: string): string {
   return `Barcode detected: ${barcode} (${format}) — Not in Irish reference catalogue yet (search by name below)`;
 }

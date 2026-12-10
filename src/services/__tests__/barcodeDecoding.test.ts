@@ -6,6 +6,7 @@ import {
   createBarcodeDecodeHints,
   decodeBarcodeWithFallback,
   formatBarcodeLabel,
+  hasUsableVideoFrame,
   LIVE_BARCODE_FORMATS,
   MEDICATION_BARCODE_FORMATS,
 } from '../barcodeDecoding';
@@ -60,5 +61,12 @@ describe('decodeBarcodeWithFallback', () => {
   it('labels native and ZXing format identifiers for user-facing feedback', () => {
     expect(formatBarcodeLabel('ean_13')).toBe('EAN-13');
     expect(formatBarcodeLabel(BarcodeFormat.UPC_A)).toBe('UPC-A');
+  });
+
+  it('rejects video frames before data is ready or when either dimension is zero', () => {
+    expect(hasUsableVideoFrame({ readyState: 1, videoWidth: 1920, videoHeight: 1080 }, 2)).toBe(false);
+    expect(hasUsableVideoFrame({ readyState: 2, videoWidth: 0, videoHeight: 1080 }, 2)).toBe(false);
+    expect(hasUsableVideoFrame({ readyState: 2, videoWidth: 1920, videoHeight: 0 }, 2)).toBe(false);
+    expect(hasUsableVideoFrame({ readyState: 2, videoWidth: 1920, videoHeight: 1080 }, 2)).toBe(true);
   });
 });

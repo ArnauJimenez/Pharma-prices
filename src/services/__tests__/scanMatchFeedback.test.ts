@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { MEDICATIONS } from '@/src/data/medications';
 import {
+  createMatchedBarcodeFeedback,
   createScanMatchNotice,
   createUnmatchedBarcodeFeedback,
   shouldReportUnmatchedBarcode,
@@ -20,6 +21,10 @@ describe('createScanMatchNotice', () => {
 
   it('identifies package text OCR as the match source', () => {
     expect(createScanMatchNotice(medication, 'ocr').title).toBe('Nurofen matched by package text (OCR)');
+  });
+
+  it('confirms a matched barcode by medication name', () => {
+    expect(createMatchedBarcodeFeedback('Nurofen')).toBe('Barcode matched Nurofen.');
   });
 
   it('clearly reports a decoded barcode that is not in the reference catalogue', () => {

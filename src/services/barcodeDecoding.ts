@@ -32,6 +32,16 @@ export interface DecodedBarcode {
   format: BarcodeFormat;
 }
 
+export interface VideoFrameState {
+  readyState: number;
+  videoWidth: number;
+  videoHeight: number;
+}
+
+export function hasUsableVideoFrame(frame: VideoFrameState, minimumReadyState: number): boolean {
+  return frame.readyState >= minimumReadyState && frame.videoWidth > 0 && frame.videoHeight > 0;
+}
+
 export function createBarcodeDecodeHints(
   profile: BarcodeDecodeProfile = 'full',
 ): Map<DecodeHintType, boolean | BarcodeFormat[]> {

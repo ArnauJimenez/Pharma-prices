@@ -7,10 +7,12 @@ import {
   createBarcodeDecoder,
   decodeBarcodeCanvases,
   formatBarcodeLabel,
+  hasUsableVideoFrame,
 } from '@/src/services/barcodeDecoding';
 import type { DecodedBarcode } from '@/src/services/barcodeDecoding';
 import { matchBarcodeScan, matchMedicationFromOcr } from '@/src/services/captureMatching';
 import {
+  createMatchedBarcodeFeedback,
   createUnmatchedBarcodeFeedback,
   shouldReportUnmatchedBarcode,
 } from '@/src/services/scanMatchFeedback';
@@ -61,6 +63,7 @@ const FULL_FRAME_FALLBACK_INTERVAL_MS = 3000;
 const LIVE_REGION_WIDTH_RATIO = 0.92;
 const LIVE_REGION_HEIGHT_RATIO = 0.68;
 const LIVE_REGION_MAX_WIDTH = 1280;
+const MAX_STILL_IMAGE_DIMENSION = 1920;
 
 function resizeCanvas(canvas: HTMLCanvasElement, width: number, height: number) {
   if (canvas.width !== width) canvas.width = width;
@@ -143,15 +146,29 @@ function* fullFrameVariants(
 }
 
 async function decodeBarcodeFromImage(file: File): Promise<DecodedBarcode | null> {
-  if (typeof createImageBitmap !== 'function') return null;
-
-  const imageBitmap = await createImageBitmap(file);
+  const objectUrl = URL.createObjectURL(file);
+  const image = new Image();
   try {
+    await new Promise<void>((resolve, reject) => {
+      image.onload = () => resolve();
+      image.onerror = () => reject(new Error('The browser could not load the uploaded barcode image.'));
+      image.src = objectUrl;
+    });
+
+    const imageWidth = image.naturalWidth;
+    const imageHeight = image.naturalHeight;
+    if (imageWidth <= 0 || imageHeight <= 0) {
+      throw new Error('The uploaded image has no readable dimensions.');
+    }
+
+    const scale = Math.min(1, MAX_STILL_IMAGE_DIMENSION / Math.max(imageWidth, imageHeight));
+    const width = Math.max(1, Math.round(imageWidth * scale));
+    const height = Math.max(1, Math.round(imageHeight * scale));
     const frameCanvas = document.createElement('canvas');
-    resizeCanvas(frameCanvas, imageBitmap.width, imageBitmap.height);
+    resizeCanvas(frameCanvas, width, height);
     const context = frameCanvas.getContext('2d', { willReadFrequently: true });
     if (!context) throw new Error('The browser could not prepare the uploaded barcode image.');
-    context.drawImage(imageBitmap, 0, 0);
+    context.drawImage(image, 0, 0, width, height);
 
     return decodeBarcodeCanvases(
       fullFrameVariants(
@@ -163,7 +180,9 @@ async function decodeBarcodeFromImage(file: File): Promise<DecodedBarcode | null
       'full',
     );
   } finally {
-    imageBitmap.close();
+    image.onload = null;
+    image.onerror = null;
+    URL.revokeObjectURL(objectUrl);
   }
 }
 
@@ -183,6 +202,7 @@ export default function MedicationCapture({ onMedicationFound, onSearchText }: M
   const reportDecodedBarcodeRef = useRef<(barcode: string, format: string) => void>(() => undefined);
   const workerPromiseRef = useRef<Promise<OcrWorker> | null>(null);
   const mountedRef = useRef(false);
+  const scannerSessionRef = useRef(0);
   const onMedicationFoundRef = useRef(onMedicationFound);
   const onSearchTextRef = useRef(onSearchText);
 
@@ -211,7 +231,7 @@ export default function MedicationCapture({ onMedicationFound, onSearchText }: M
       if (scan.medication) {
         setCapturedText(null);
         onMedicationFoundRef.current(scan.medication.id, 'barcode');
-        setFeedback(`Barcode matched ${scan.medication.brandName}.`);
+        setFeedback(createMatchedBarcodeFeedback(scan.medication.brandName));
       } else {
         setCapturedText({
           label: `Scanned barcode (${format}) — not in the Irish reference catalogue`,
@@ -242,6 +262,8 @@ export default function MedicationCapture({ onMedicationFound, onSearchText }: M
 
   useEffect(() => {
     if (!scannerOpen) return undefined;
+    const sessionId = scannerSessionRef.current + 1;
+    scannerSessionRef.current = sessionId;
     const previewVideo = videoRef.current;
     let cancelled = false;
     let handled = false;
@@ -254,7 +276,7 @@ export default function MedicationCapture({ onMedicationFound, onSearchText }: M
     let decodeErrorReported = false;
 
     const handleDecodedBarcode = (decodedText: string, format: string) => {
-      if (handled) return;
+      if (cancelled || handled) return;
       handled = true;
       if (noDetectionTimeout !== null) clearTimeout(noDetectionTimeout);
       if (scanTimeout !== null) clearTimeout(scanTimeout);
@@ -305,6 +327,7 @@ export default function MedicationCapture({ onMedicationFound, onSearchText }: M
         if (!video) throw new Error('The camera preview could not be initialized.');
         video.srcObject = stream;
         await video.play();
+        if (cancelled) return;
 
         const track = stream.getVideoTracks()[0];
         if (track) {
@@ -323,10 +346,11 @@ export default function MedicationCapture({ onMedicationFound, onSearchText }: M
             }
           }
         }
+        if (cancelled) return;
 
         try {
           const devices = await navigator.mediaDevices.enumerateDevices();
-          setCameraDevices(devices.filter((device) => device.kind === 'videoinput'));
+          if (!cancelled) setCameraDevices(devices.filter((device) => device.kind === 'videoinput'));
         } catch (cause) {
           console.error('Could not enumerate camera lenses; the default rear camera remains active.', cause);
         }
@@ -349,15 +373,12 @@ export default function MedicationCapture({ onMedicationFound, onSearchText }: M
 
         const scanFrame = async () => {
           if (cancelled || handled) return;
-          if (
-            video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA
-            && video.videoWidth > 0
-            && video.videoHeight > 0
-          ) {
+          if (hasUsableVideoFrame(video, HTMLMediaElement.HAVE_CURRENT_DATA)) {
             try {
               if (nativeDetector) {
                 try {
                   const results = await nativeDetector.detect(video);
+                  if (cancelled || handled) return;
                   const result = results.find(
                     (barcode) => NATIVE_BARCODE_FORMATS.includes(barcode.format) && barcode.rawValue,
                   );
@@ -366,11 +387,13 @@ export default function MedicationCapture({ onMedicationFound, onSearchText }: M
                     return;
                   }
                 } catch (cause) {
+                  if (cancelled || handled) return;
                   console.error('Native barcode detection failed; switching to software decoding.', cause);
                   nativeDetector = null;
                 }
               }
 
+              if (cancelled || handled) return;
               drawCentralVideoRegion(video, centralCanvas, centralContext);
               const fastResult = fastDecoder.decode([centralCanvas]);
               if (fastResult) {
@@ -392,13 +415,14 @@ export default function MedicationCapture({ onMedicationFound, onSearchText }: M
                 }
               }
             } catch (cause) {
-              if (!decodeErrorReported) {
+              if (!cancelled && !handled && !decodeErrorReported) {
                 decodeErrorReported = true;
                 console.error('Software barcode decoding failed for a camera frame.', cause);
                 setFeedback('Barcode decoding had a camera-frame error. Keep the package steady or try image OCR.');
               }
             }
           }
+          if (cancelled || handled) return;
           scanTimeout = setTimeout(() => {
             void scanFrame();
           }, LIVE_SCAN_INTERVAL_MS);
@@ -419,7 +443,13 @@ export default function MedicationCapture({ onMedicationFound, onSearchText }: M
         }
       } finally {
         if (cancelled && noDetectionTimeout !== null) clearTimeout(noDetectionTimeout);
-        if (!cancelled) setBusy(false);
+        if (
+          mountedRef.current
+          && scannerSessionRef.current === sessionId
+          && !cancelled
+        ) {
+          setBusy(false);
+        }
       }
     };
 
@@ -427,8 +457,10 @@ export default function MedicationCapture({ onMedicationFound, onSearchText }: M
 
     return () => {
       cancelled = true;
+      if (scannerSessionRef.current === sessionId) scannerSessionRef.current += 1;
       if (noDetectionTimeout !== null) clearTimeout(noDetectionTimeout);
       if (scanTimeout !== null) clearTimeout(scanTimeout);
+      if (mountedRef.current) setBusy(false);
       const activeStream = streamRef.current ?? stream;
       streamRef.current = null;
       if (activeStream) {
