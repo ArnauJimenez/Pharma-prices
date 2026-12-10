@@ -16,7 +16,7 @@ npm install
 npm start
 ```
 
-Use `npm run web` for the web app, or `npm run android` / `npm run ios` for native targets.
+Use `npm run web` to start the browser app, or `npm run android` / `npm run ios` for native targets.
 
 ## Build and deploy the web app
 
@@ -25,16 +25,18 @@ npm ci
 npm run build:web
 ```
 
-The static Expo export is written to `dist/`, including route HTML, client bundles, SQLite's WASM asset, and Expo's route manifest at `_expo/.routes.json`. The included `vercel.json` configures this build/output directory, clean URLs for exported routes, a client-side fallback for unmatched app routes, and the response headers needed by SQLite Web:
+The static Expo export is written to `dist/`, including route HTML, client bundles, and SQLite's WASM asset. The included `vercel.json` configures this output directory, clean URLs for exported routes, a client-side fallback for unmatched app routes, and the response headers needed by SQLite Web:
 
 - `Cross-Origin-Opener-Policy: same-origin`
 - `Cross-Origin-Embedder-Policy: credentialless`
 
-The production app is available at [https://ie-pharma-prices.vercel.app](https://ie-pharma-prices.vercel.app). Use Vercel CLI or connect the repository to Vercel for future production deployments; the local build command does not publish. Other static hosts must serve the same headers and provide an SPA fallback to `index.html`. The Metro middleware headers are for local development; production hosting must apply its own response headers.
+The production app is available at [https://ie-pharma-prices.vercel.app](https://ie-pharma-prices.vercel.app). Deploy with `npx vercel --prod` or connect the repository to Vercel; the local build command does not publish. Other static hosts must serve the same headers and provide an SPA fallback to `index.html`. The Metro middleware headers are for local development; production hosting must apply its own response headers.
 
 The production site must use HTTPS for camera access (localhost is also allowed during development). OCR downloads its worker, WASM core, and English language data from jsDelivr on first use; `credentialless` allows these cross-origin resources while retaining SQLite Web isolation. SQLite data is stored in browser-managed storage and can be affected by browser privacy settings or storage clearing. The project exports a web app but does not currently configure a PWA manifest, service worker, offline caching, or install prompt.
 
 ## Verify the project
+
+Run these checks from the repository root:
 
 ```powershell
 npm run lint
@@ -43,12 +45,14 @@ npm test
 npm run build:web
 ```
 
+`npm test` runs the Vitest unit tests. The web build writes generated files to `dist/`; do not commit that output.
+
 ## Data and estimates
 
 - `src/data/medications.ts` contains illustrative reference examples in EUR, generic-price examples, and the dataset date. Values are not official or live prices.
 - `src/services/pricing.ts` contains the deterministic search, comparison, generic-saving, and monthly payment-scheme functions. Price comparisons use a 5% around-reference band. Default DPS and Medical Card assumptions match the [HSE DPS monthly cap](https://www2.hse.ie/services/schemes-allowances/drugs-payment-scheme/card/) and [HSE prescription charges](https://www2.hse.ie/services/schemes-allowances/medical-cards/about-the-medical-card/prescription-charges/); calculation rules can be overridden. Monthly estimates cover the selected medication only, not a household total.
-- The Compare screen keeps manual search and adds browser barcode scanning with `html5-qrcode` plus package-image OCR with `tesseract.js`. Barcode matching uses exact optional EAN values in the local dataset; only the Nurofen 200 mg, 24-tablet example currently has an [EAN](https://www.chemist.net/nurofen-200mg-tablets-24s-pd-1208). OCR matches recognized brand, ingredient, strength, and pack text in the browser; unmatched captures fall back to manual search. Camera access needs HTTPS or localhost, and OCR downloads the English language model when first used.
-- Comparisons are stored on-device in SQLite and can be exported as JSON from the Info tab.
+- The Compare screen keeps manual search and supports browser barcode scanning with ZXing plus the native `BarcodeDetector` API when available. Package-image OCR uses `tesseract.js`. Barcode matching uses optional EAN values in the local dataset; Nurofen 200 mg/24 tablets and Brupro Max 400 mg/24 tablets currently have barcodes. Decoded unmatched codes are shown for manual search. Camera access needs HTTPS or localhost, and OCR downloads the English language model when first used.
+- Comparison history is stored locally in SQLite on the current device and can be exported as JSON from the Info tab. The History tab supports search and deletion, and summarizes positive cumulative savings against reference prices across all saved comparisons; prices above reference do not offset savings. Browser storage can be lost if site data is cleared or restricted.
 
 ## CV-ready project summary
 
